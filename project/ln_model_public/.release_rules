@@ -16,12 +16,9 @@
 # REPLACE_TEXT file old new    - Replace text in file
 
 # Delete files
-DELETE app/protocols/uart_protocol.c
 DELETE app/protocols/uart_protocol.md
 DELETE app/servers/kuqi
 DELETE app/servers/xiaozhi/xiaozhi_websocket.md
 DELETE app/test
 DELETE app/uart_protocol.py
 DELETE app/usr_app_kuqi_core.c
-DELETE app/usr_app_xiaozhi_core.c
-DELETE ../../components/net/lwip-2.1.3/src/apps/websocket/websocket_client.c

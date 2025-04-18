@@ -77,6 +77,8 @@ else()
 set(PROJ_ALL_SRC
     app/main.c
     app/usr_app.c
+    app/protocols/uart_protocol.c
+    app/usr_app_xiaozhi_core.c
     app/servers/xiaozhi/xiaozhi_server.c
     app/app_web_server.c
     app/app_ap_dns.c
@@ -97,9 +99,6 @@ add_executable(${pro_executable_target}     ${PROJ_ALL_SRC})
 
 target_link_libraries(${pro_executable_target}
     PUBLIC
-    usr_app_xiaozhi_core
-    uart_protocol
-    websocket_client
     ln::dhcpd
     lwip
     ${CHIP_SERIAL}_wifi
@@ -112,8 +111,6 @@ target_link_libraries(${pro_executable_target}
 
 target_link_directories(${pro_executable_target}
     PRIVATE
-    ${LIB_OUTPUT_PATH}
-    ${LN_SDK_ROOT}/components/net/lwip-2.1.3/src/apps/websocket/
     ${LN_SDK_ROOT}/lib/gcclib
 )
 
