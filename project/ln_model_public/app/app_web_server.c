@@ -522,7 +522,10 @@ static void app_http_thread_entry(void * param)
 
             if(0 == app_http_start_jap())
             {
+                extern int g_ap_cfg_done;
+                g_ap_cfg_done = 1;
                 LOG(LOG_LVL_INFO, "Network connect ok, reboot to start sta mode...\r\n");
+                OS_Delay(5);
                 __NVIC_SystemReset();
                 while(1);
             }

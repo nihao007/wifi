@@ -28,6 +28,7 @@ typedef struct {
 static Serial_t       g_uart_serial;
 static OS_Thread_t    g_uart_thread;
 static OS_Semaphore_t g_uart_rx_sem;
+static OS_Mutex_t     g_uart_tx_lock;
 static OS_Queue_t     g_uart_rx_queue;
 static uint8_t        g_uart_initialized = 0;
 
@@ -246,6 +247,8 @@ int32_t smartbot_uart_init(uint8_t port, uint32_t baudrate)
         return -1;
     }
 
+    OS_MutexCreate(&g_uart_tx_lock);
+
     /* 创建接收队列 */
     if (OS_QueueCreate(&g_uart_rx_queue, UART_RX_QUEUE_NUM, sizeof(uart_rx_data_t*)) != OS_OK) {
         LOG(LOG_LVL_ERROR, "[%s] Failed to create rx queue\r\n", UART_TAG);
@@ -320,13 +323,16 @@ int32_t smartbot_uart_send(uint8_t cmd, uint16_t data_len, uint8_t* data)
 
     checksum %= 256; // 确保校验和在一个字节范围内
 
+    OS_MutexLock(&g_uart_tx_lock, OS_WAIT_FOREVER);
+
     /* 分段发送数据 */
     // 1. 发送帧头
     ret = serial_write(&g_uart_serial, header, sizeof(header));
     if (ret != sizeof(header)) {
-        LOG(LOG_LVL_ERROR, "[%s] Failed to send header, expected: %d, actual: %d\r\n",
-            UART_TAG, sizeof(header), ret);
-        return -1;
+        // LOG(LOG_LVL_ERROR, "[%s] Failed to send header, expected: %d, actual: %d\r\n",
+        //     UART_TAG, sizeof(header), ret);
+        // return -1;
+        goto __EXIT;
     }
     total_sent += ret;
 
@@ -334,9 +340,10 @@ int32_t smartbot_uart_send(uint8_t cmd, uint16_t data_len, uint8_t* data)
     if (data_len > 0 && data != NULL) {
         ret = serial_write(&g_uart_serial, data, data_len);
         if (ret != data_len) {
-            LOG(LOG_LVL_ERROR, "[%s] Failed to send data, expected: %d, actual: %d\r\n",
-                UART_TAG, data_len, ret);
-            return -1;
+            // LOG(LOG_LVL_ERROR, "[%s] Failed to send data, expected: %d, actual: %d\r\n",
+            //     UART_TAG, data_len, ret);
+            // return -1;
+            goto __EXIT;
         }
         total_sent += ret;
     }
@@ -344,18 +351,25 @@ int32_t smartbot_uart_send(uint8_t cmd, uint16_t data_len, uint8_t* data)
     // 3. 发送校验和
     ret = serial_write(&g_uart_serial, &checksum, 1);
     if (ret != 1) {
-        LOG(LOG_LVL_ERROR, "[%s] Failed to send checksum\r\n", UART_TAG);
-        return -1;
+        // LOG(LOG_LVL_ERROR, "[%s] Failed to send checksum\r\n", UART_TAG);
+        // return -1;
+        goto __EXIT;
     }
     total_sent += ret;
 
     if (total_sent != frame_len) {
-        LOG(LOG_LVL_ERROR, "[%s] Total sent bytes mismatch, expected: %d, actual: %d\r\n",
-            UART_TAG, frame_len, total_sent);
-        return -1;
+        // LOG(LOG_LVL_ERROR, "[%s] Total sent bytes mismatch, expected: %d, actual: %d\r\n",
+        //     UART_TAG, frame_len, total_sent);
+        // return -1;
+        goto __EXIT;
     }
 
+    OS_MutexUnlock(&g_uart_tx_lock);
     return total_sent;
+
+__EXIT:
+    OS_MutexUnlock(&g_uart_tx_lock);
+    return -1;
 }
 
 /**
@@ -429,8 +443,8 @@ int32_t smartbot_uart_recv(SMARTBOT_FRAME *smartbot_frame, uint32_t timeout_ms, 
     calculated_checksum = calculate_checksum(rx_data->data, PROTOCOL_HEAD_LEN + data_len - 1);
 
     if (checksum != calculated_checksum) {
-        LOG(LOG_LVL_ERROR, "[%s] Checksum error, received: 0x%02X, calculated: 0x%02X, data_len: %d, data[0]: 0x%02X, data[1]: 0x%02X\r\n",
-            UART_TAG, checksum, calculated_checksum, data_len, rx_data->data[PROTOCOL_HEAD_LEN-1], rx_data->data[PROTOCOL_HEAD_LEN]);
+        // LOG(LOG_LVL_ERROR, "[%s] Checksum error, received: 0x%02X, calculated: 0x%02X, data_len: %d, data[0]: 0x%02X, data[1]: 0x%02X\r\n",
+            // UART_TAG, checksum, calculated_checksum, data_len, rx_data->data[PROTOCOL_HEAD_LEN-1], rx_data->data[PROTOCOL_HEAD_LEN]);
         OS_Free(rx_data);
         return -1;
     }

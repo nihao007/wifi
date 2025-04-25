@@ -83,6 +83,12 @@ set(PROJ_ALL_SRC
     app/app_web_server.c
     app/app_ap_dns.c
     app/audio_ringbuffer.c
+    app/audio_res_batlow.c
+    app/audio_res_connected.c
+    app/audio_res_netcfg.c
+    app/audio_res_netcfgdone.c
+    app/audio_res_netcfgfailed.c
+    app/audio_res_wakeup.c
     bsp/serial_hw.c
     bsp/drv_adc_measure.c
     startup/startup_${CHIP_SERIAL}_gcc.c

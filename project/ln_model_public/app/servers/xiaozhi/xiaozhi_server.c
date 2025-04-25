@@ -64,6 +64,8 @@ static xiaozhi_context_t g_context = {
     .hello_message = NULL
 };
 
+int g_got_ip;
+
 /* 等待 TCP 连接完全建立 */
 static int wait_for_tcp_connection(void)
 {
@@ -101,7 +103,7 @@ static int generate_hello_message(void)
     cJSON_AddStringToObject(audio_params, "format", "opus");
     cJSON_AddNumberToObject(audio_params, "sample_rate", 16000);
     cJSON_AddNumberToObject(audio_params, "channels", 1);
-    cJSON_AddNumberToObject(audio_params, "frame_duration", 20);
+    cJSON_AddNumberToObject(audio_params, "frame_duration", 40);
     cJSON_AddItemToObject(hello_json, "audio_params", audio_params);
 
     // 转换为字符串并保存
@@ -468,7 +470,7 @@ int server_init(const char *device_id, const char *client_id, server_message_han
     generate_hello_message();
 
     /* 等待网络连接 */
-    wait_for_network_connection();
+    // wait_for_network_connection();
 
     return 0;
 }
@@ -479,7 +481,8 @@ int server_connect(void)
     err_t err;
 
     /* 等待网络连接 */
-    wait_for_network_connection();
+    // wait_for_network_connection();
+    if (!g_got_ip) return -1;
 
     /* 初始化WebSocket */
 #ifdef XIAOZHI_OFFICE_SERVER
@@ -599,7 +602,7 @@ int server_send_audio(const uint8_t *buf, size_t len)
             return -1;
         }
         LOG(LOG_LVL_INFO, "[XZ] Start listening\r\n");
-        server_start_listen(SERVER_LISTEN_REALTIME);
+        server_start_listen(SERVER_LISTEN_AUTO);
     }
 
     if (!g_context.is_connected || g_context.ws_state.tcp_state != WS_TCP_CONNECTED) {

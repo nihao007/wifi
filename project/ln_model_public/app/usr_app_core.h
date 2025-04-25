@@ -16,6 +16,8 @@ typedef enum {
     SET_AWAKE_GPIO_CMD,
     SEND_MIC_DATA_CMD,
     RECV_SPK_DATA_CMD,
+    SET_OFFLINE_VOICE_CONFIG_CMD,
+    OFFLINE_WAKEUP_CMD,
 } SMARTBOT_CMD;
 
 typedef struct {
@@ -75,5 +77,20 @@ int32_t usr_app_send_spk_data(uint8_t *data, uint16_t data_len, uint8_t frame_ty
  * @return int32_t 0表示成功，非0表示失败
  */
 int32_t usr_app_stop(void);
+
+
+typedef enum audio_resource
+{
+    AUDIO_RESOURCE_WAKEUP,
+    AUDIO_RESOURCE_BATLOW,
+    AUDIO_RESOURCE_CONNECTED,
+    AUDIO_RESOURCE_NETCFG,
+    AUDIO_RESOURCE_NETCFGDONE,
+    AUDIO_RESOURCE_NETCFGFAILED,
+    AUDIO_RESOURCE_MAX,
+}
+audio_resource_t;
+
+int user_app_play_local(audio_resource_t res);
 
 #endif // __USR_APP_CORE_H__

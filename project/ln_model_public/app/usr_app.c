@@ -24,7 +24,7 @@
 #define PM_DEFAULT_SLEEP_MODE             (ACTIVE)
 #define PM_WIFI_DEFAULT_PS_MODE           (WIFI_NO_POWERSAVE)
 #define WIFI_TEMP_CALIBRATE               (1)
-#define WIFI_AP_CONFIG_ENABLE             (0)
+#define WIFI_AP_CONFIG_ENABLE             (1)
 
 #define WIFI_USER_USE_WPA3                (1) /* 0: Not use; 1: Use */
 
@@ -140,9 +140,9 @@ static void usr_net_config_button_check(void *parameter)
 
     if (hal_gpio_pin_read(GPIOA_BASE, GPIO_PIN_9) == 0)
     {
-        LOG(LOG_LVL_INFO, "[user] net config pin pressed %d times\r\n", net_config_gpio_sta);
+        // LOG(LOG_LVL_INFO, "[user] net config pin pressed %d times\r\n", net_config_gpio_sta);
         net_config_gpio_sta++;
-        if (net_config_gpio_sta >= 2)
+        if (net_config_gpio_sta >= 50)
         {
             wifi_sta_connect_t conn_cfg = { .ssid = "_NoSSID", };
             sysparam_sta_conn_cfg_update(&conn_cfg);
@@ -153,6 +153,11 @@ static void usr_net_config_button_check(void *parameter)
     }
     else
     {
+        if (net_config_gpio_sta >= 2 && net_config_gpio_sta <= 10)
+        {
+            extern void usr_app_vad_pressed(void);
+            usr_app_vad_pressed();
+        }
         net_config_gpio_sta = 0;
     }
 }
@@ -308,6 +313,12 @@ static void wifi_connect_status_dump(void)
         detail.private_err_code[0]);
 }
 
+void wifi_sta_connect_event_cb(void * arg)
+{
+    extern int g_got_ip;
+    g_got_ip = 1;
+}
+
 static void usr_app_task_entry(void *params)
 {
     int ret;
@@ -324,6 +335,8 @@ static void usr_app_task_entry(void *params)
         LOG(LOG_LVL_ERROR, "[user] sysparam_sta_conn_cfg_get failed, start ap net config\r\n");
         wifi_init_ap();
         ln_tcpip_webserver_start(true);
+        extern int g_ap_start;
+        g_ap_start = 1;
     }
     /* 如果本地有保存配网信息，则连接 */
     else
@@ -333,19 +346,21 @@ static void usr_app_task_entry(void *params)
         LOG(LOG_LVL_INFO, "[user] sysparam_sta_conn_cfg_get success, start sta mode\r\n");
         wifi_init_sta();
         is_sta_mode = true;
+        wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_CONNECTED, &wifi_sta_connect_event_cb);
     }
 
-    while (!netdev_got_ip()) {
-        OS_MsDelay(2000);
 
-        if (wifi_current_mode_get() == WIFI_MODE_STATION) {
-            wifi_connect_status_dump();
-        }
-    }
+    // while (!netdev_got_ip()) {
+    //     OS_MsDelay(2000);
 
-    LOG(LOG_LVL_INFO, "[user] Got the IP address.\r\n");
+    //     if (wifi_current_mode_get() == WIFI_MODE_STATION) {
+    //         wifi_connect_status_dump();
+    //     }
+    // }
 
-    if (is_sta_mode)
+    // LOG(LOG_LVL_INFO, "[user] Got the IP address.\r\n");
+
+    // if (is_sta_mode)
     {
         extern int32_t usr_app_init(uint8_t port, uint32_t baudrate);
         usr_app_init(1, 115200);
@@ -420,7 +435,7 @@ void creat_usr_app_task(void)
     }
 
 #if WIFI_AP_CONFIG_ENABLE
-    if(OS_OK != OS_TimerCreate(&g_net_config_timer, OS_TIMER_PERIODIC, (OS_TimerCallback_t)usr_net_config_button_check, NULL, 1000)) {
+    if(OS_OK != OS_TimerCreate(&g_net_config_timer, OS_TIMER_PERIODIC, (OS_TimerCallback_t)usr_net_config_button_check, NULL, 100)) {
         LN_ASSERT(1);
     }
 #endif

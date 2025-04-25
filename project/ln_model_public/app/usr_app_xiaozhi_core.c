@@ -12,6 +12,7 @@
 #include "servers/server.h"
 #include "cJSON.h"
 #include "audio_ringbuffer.h"  // 添加音频循环缓冲区头文件
+#include "audio_res.h"
 
 /* 定义日志标签 */
 #define APP_TAG "APP_CORE"
@@ -33,8 +34,11 @@ typedef enum {
     MODULE_STATE_VERSION_QUERY,     // 版本查询状态
     MODULE_STATE_MIC_CONFIG,        // MIC配置状态
     MODULE_STATE_SPK_CONFIG,        // SPK配置状态
-    MODULE_STATE_AWAKE_CONFIG,      // 唤醒引脚配置状态
+    MODULE_STATE_OFFLINE_MIC_CONFIG,    // 离线语音配置状态
+    MODULE_STATE_OFFLINE_WKUP_CONFIG,    // 离线语音配置状态
+    MODULE_STATE_OFFLINE_VAD_CONFIG,    // 离线语音配置状态
     MODULE_STATE_RUNNING,           // 正常运行状态
+    MODULE_STATE_AWAKE_CONFIG,      // 唤醒引脚配置状态
 } module_state_t;
 
 /* 应用上下文结构体，减少全局变量 */
@@ -42,6 +46,10 @@ typedef struct {
     OS_Thread_t    app_thread;        // 应用线程
     OS_Thread_t    audio_thread;      // 音频发送线程
     uint8_t        app_running;       // 应用运行标志
+    uint8_t        play_local;       // 应用运行标志
+    uint8_t       *end;
+    uint8_t       *curr;
+    uint16_t       framesize;
     module_state_t module_state;      // 模组状态
     uint8_t        recv_buffer[UART_RX_PROCESS_BUF_SIZE]; // 接收缓冲区
     uint8_t        player_empty_buffer_num; // 播放器空闲缓冲区数量
@@ -54,6 +62,11 @@ static const char *g_client_id = "2cbe0172-2e41-408e-ae36-39922932f3b5";  // 设
 /* 全局应用上下文 */
 static app_context_t g_app_ctx = {0};
 
+static int g_listen, g_olisten, g_vadpressed;
+static int o_got_ip;
+
+int g_ap_start, o_ap_start, g_ap_cfg_done, o_ap_cfg_done;
+
 /* 函数前置声明 */
 static void app_task_entry(void *arg);
 static void audio_task_entry(void *arg);
@@ -61,9 +74,80 @@ static int32_t send_version_query(void);
 static int32_t send_mic_config(void);
 static int32_t send_spk_config(void);
 static int32_t send_awake_config(void);
+static int32_t send_offline_config(uint8_t cfg_cmd, uint8_t cfg_data);
 static int32_t process_mcu_data(SMARTBOT_FRAME *frame, uint8_t *data);
 static int32_t send_spk_data(uint8_t *data, uint16_t data_len, uint8_t frame_type);
 static int32_t process_config_state(module_state_t state, uint8_t cmd_to_process, uint8_t *p_retry_count);
+
+int user_app_play_local(audio_resource_t res)
+{
+    if (g_app_ctx.play_local) return -1;
+
+    int playlocal = 1;
+
+    switch (res)
+    {
+        case AUDIO_RESOURCE_WAKEUP:
+        {
+            g_app_ctx.curr = audio_res_wakeup.base;
+            g_app_ctx.end = audio_res_wakeup.end;
+            g_app_ctx.framesize = audio_res_wakeup.framesize;
+            break;
+        }
+
+        case AUDIO_RESOURCE_BATLOW:
+        {
+            g_app_ctx.curr = audio_res_batlow.base;
+            g_app_ctx.end = audio_res_batlow.end;
+            g_app_ctx.framesize = audio_res_batlow.framesize;
+            break;
+        }
+
+        case AUDIO_RESOURCE_CONNECTED:
+        {
+            g_app_ctx.curr = audio_res_connected.base;
+            g_app_ctx.end = audio_res_connected.end;
+            g_app_ctx.framesize = audio_res_connected.framesize;
+            break;
+        }
+
+        case AUDIO_RESOURCE_NETCFGFAILED:
+        {
+            g_app_ctx.curr = audio_res_netcfgfailed.base;
+            g_app_ctx.end = audio_res_netcfgfailed.end;
+            g_app_ctx.framesize = audio_res_netcfgfailed.framesize;
+            break;
+        }
+
+        case AUDIO_RESOURCE_NETCFG:
+        {
+            g_app_ctx.curr = audio_res_netcfg.base;
+            g_app_ctx.end = audio_res_netcfg.end;
+            g_app_ctx.framesize = audio_res_netcfg.framesize;
+            break;
+        }
+
+        case AUDIO_RESOURCE_NETCFGDONE:
+        {
+            g_app_ctx.curr = audio_res_netcfgdone.base;
+            g_app_ctx.end = audio_res_netcfgdone.end;
+            g_app_ctx.framesize = audio_res_netcfgdone.framesize;
+            break;
+        }
+
+        default:
+        {
+            playlocal = 0;
+            break;
+        }
+    }
+
+    g_app_ctx.play_local = playlocal;
+
+    LOG(LOG_LVL_INFO, "g_app_ctx.play_local: %d %d\r\n", res, g_app_ctx.play_local);
+
+    return 0;
+}
 
 /* 消息处理回调函数 */
 static int xiaozhi_server_message_handler(server_message_t *msg, const uint8_t *audio_data, size_t audio_len)
@@ -89,8 +173,13 @@ static int xiaozhi_server_message_handler(server_message_t *msg, const uint8_t *
 
             if (msg->data.tts.state == SERVER_TTS_START) {
                 LOG(LOG_LVL_INFO, "[XZ] TTS start\r\n");
+                uint8_t cmd_data[2] = {RECV_SPK_DATA_CMD, 0};
+                smartbot_uart_send(CMD_WORD, 2, cmd_data);
+                // send_offline_config(0x06, 0x01);
             } else if (msg->data.tts.state == SERVER_TTS_STOP) {
                 LOG(LOG_LVL_INFO, "[XZ] TTS stop\r\n");
+                uint8_t cmd_data[2] = {RECV_SPK_DATA_CMD, 2};
+                smartbot_uart_send(CMD_WORD, 2, cmd_data);
             }
 
             break;
@@ -105,15 +194,17 @@ static int xiaozhi_server_message_handler(server_message_t *msg, const uint8_t *
 
         case SERVER_MSG_AUDIO:
             // 循环等待直到可以发送音频数据
-            while (audio_ringbuffer_should_stop_receiving()) {
-                OS_MsDelay(50); // 等待50ms后重试
+            // while (audio_ringbuffer_should_stop_receiving()) {
+            //     OS_MsDelay(50); // 等待50ms后重试
 
-                // 如果应用已停止运行,退出循环
-                if (!g_app_ctx.app_running) {
-                    LOG(LOG_LVL_WARN, "[XZ] App stopped while waiting to send audio\r\n");
-                    return 0;
-                }
-            }
+            //     // 如果应用已停止运行,退出循环
+            //     if (!g_app_ctx.app_running) {
+            //         LOG(LOG_LVL_WARN, "[XZ] App stopped while waiting to send audio\r\n");
+            //         return 0;
+            //     }
+            // }
+
+            // LOG(LOG_LVL_INFO, "[XZ] audio downstream %d\r\n", audio_len);
 
             // 将音频数据添加到循环缓冲区
             audio_ringbuffer_put(audio_data, audio_len, 1);
@@ -160,7 +251,7 @@ int32_t usr_app_init(uint8_t port, uint32_t baudrate)
     }
 
     /* 初始化串口 */
-    LOG(LOG_LVL_INFO, "[%s] Initializing UART, port: %d, baudrate: %d\r\n", APP_TAG, port, baudrate);
+    LOG(LOG_LVL_INFO, "[%s] Initializing UART, port: %d, baudrate: %ld\r\n", APP_TAG, port, baudrate);
 
     ret = smartbot_uart_init(port, baudrate);
     if (ret != 0) {
@@ -194,6 +285,24 @@ int32_t usr_app_init(uint8_t port, uint32_t baudrate)
     return 0;
 }
 
+static void usr_listen(int start)
+{
+    if (start)
+    {
+        // send_offline_config(0x04, 0x01);
+    }
+    else
+    {
+        // send_offline_config(0x04, 0x00);
+        send_offline_config(0x01, 0x00);
+    }
+}
+
+void usr_app_vad_pressed(void)
+{
+    g_vadpressed = 1;
+}
+
 /**
  * @brief 处理配置状态的命令发送与响应
  * 
@@ -222,6 +331,15 @@ static int32_t process_config_state(module_state_t state, uint8_t cmd_to_process
         case MODULE_STATE_AWAKE_CONFIG:
             ret = send_awake_config();
             break;
+        case MODULE_STATE_OFFLINE_MIC_CONFIG:
+            ret = send_offline_config(0x01, 0x00);
+            break;
+        case MODULE_STATE_OFFLINE_WKUP_CONFIG:
+            ret = send_offline_config(0x03, 0x01);
+            break;
+        case MODULE_STATE_OFFLINE_VAD_CONFIG:
+            ret = send_offline_config(0x04, 160);
+            break;
         default:
             LOG(LOG_LVL_ERROR, "[%s] Invalid state for config processing: %d\r\n", APP_TAG, state);
             return -1;
@@ -238,14 +356,21 @@ static int32_t process_config_state(module_state_t state, uint8_t cmd_to_process
     memset(&frame, 0, sizeof(SMARTBOT_FRAME));
     memset(g_app_ctx.recv_buffer, 0, sizeof(g_app_ctx.recv_buffer));
     ret = smartbot_uart_recv(&frame, MCU_RESPONSE_TIMEOUT_MS, g_app_ctx.recv_buffer);
+
+    smartbot_frame_head_printf(&frame);
+    smartbot_frame_data_printf(frame.data, frame.data_len);
     
     // 处理响应
-    if (ret > 0 && frame.cmd == CMD_WORD && frame.data_len > 0 && frame.data[0] == cmd_to_process) {
+    if (ret > 0 && (frame.cmd == CMD_WORD || frame.cmd == 0x07) && frame.data_len > 0 && frame.data[0] == cmd_to_process) {
         LOG(LOG_LVL_INFO, "[%s] Received response for command 0x%02X\r\n", APP_TAG, cmd_to_process);
         
         // 对于需要检查成功状态的命令
-        if (state >= MODULE_STATE_MIC_CONFIG) {
-            if (frame.data_len > 1 && frame.data[1] == 1) {
+        if (state == MODULE_STATE_OFFLINE_MIC_CONFIG ||
+            state == MODULE_STATE_OFFLINE_WKUP_CONFIG ||
+            state == MODULE_STATE_OFFLINE_VAD_CONFIG)
+        {
+            LOG(LOG_LVL_INFO, "frame.data_len : %d frame.data[2] : %d\r\n", frame.data_len, frame.data[2]);
+            if (frame.data_len > 1 && frame.data[2] == 0) {
                 // 配置成功，进入下一状态
                 LOG(LOG_LVL_INFO, "[%s] Command 0x%02X config successful\r\n", APP_TAG, cmd_to_process);
                 g_app_ctx.module_state++;
@@ -256,6 +381,22 @@ static int32_t process_config_state(module_state_t state, uint8_t cmd_to_process
                 }
                 return 0;
             } else {
+                goto __CONFIG_FAILED;
+            }
+        }
+        else if (state >= MODULE_STATE_MIC_CONFIG) {
+            if (frame.data_len > 1 && frame.data[1] == 0) {
+                // 配置成功，进入下一状态
+                LOG(LOG_LVL_INFO, "[%s] Command 0x%02X config successful\r\n", APP_TAG, cmd_to_process);
+                g_app_ctx.module_state++;
+                *p_retry_count = 0;
+                // 如果已完成所有配置，打印进入运行状态消息
+                if (g_app_ctx.module_state == MODULE_STATE_RUNNING) {
+                    LOG(LOG_LVL_INFO, "[%s] Module initialization complete, entering normal operation\r\n", APP_TAG);
+                }
+                return 0;
+            } else {
+__CONFIG_FAILED:
                 // 配置失败，重试或重置
                 LOG(LOG_LVL_ERROR, "[%s] Command 0x%02X config failed\r\n", APP_TAG, cmd_to_process);
                 if (++(*p_retry_count) >= MCU_MAX_RETRY_COUNT) {
@@ -296,11 +437,13 @@ static int32_t process_config_state(module_state_t state, uint8_t cmd_to_process
  */
 static void app_task_entry(void *arg)
 {
+    (void *)(arg);
     SMARTBOT_FRAME frame;
     int32_t ret;
     uint8_t retry_count = 0;
     uint8_t response[2] = {0};
     uint8_t cmd_to_process = 0;
+    module_state_t old_state = MODULE_STATE_INIT;
     
     LOG(LOG_LVL_INFO, "[%s] App task started\r\n", APP_TAG);
     LOG(LOG_LVL_INFO, "[%s] Waiting for MCU to send version...\r\n", APP_TAG);
@@ -309,7 +452,7 @@ static void app_task_entry(void *arg)
         // 清空接收缓冲区
         memset(&frame, 0, sizeof(SMARTBOT_FRAME));
         memset(g_app_ctx.recv_buffer, 0, sizeof(g_app_ctx.recv_buffer));
-        
+
         // 状态机处理逻辑
         switch (g_app_ctx.module_state) {
             case MODULE_STATE_INIT:
@@ -348,11 +491,75 @@ static void app_task_entry(void *arg)
                 process_config_state(g_app_ctx.module_state, cmd_to_process, &retry_count);
                 break;
 
+            case MODULE_STATE_OFFLINE_MIC_CONFIG:
+                cmd_to_process = SET_OFFLINE_VOICE_CONFIG_CMD;
+                process_config_state(g_app_ctx.module_state, cmd_to_process, &retry_count);
+                break;
+            case MODULE_STATE_OFFLINE_WKUP_CONFIG:
+                cmd_to_process = SET_OFFLINE_VOICE_CONFIG_CMD;
+                process_config_state(g_app_ctx.module_state, cmd_to_process, &retry_count);
+                break;
+            case MODULE_STATE_OFFLINE_VAD_CONFIG:
+                cmd_to_process = SET_OFFLINE_VOICE_CONFIG_CMD;
+                process_config_state(g_app_ctx.module_state, cmd_to_process, &retry_count);
+                break;
+
             case MODULE_STATE_RUNNING:
                 // 正常运行状态，接收MCU数据并处理
                 ret = smartbot_uart_recv(&frame, 10, g_app_ctx.recv_buffer); // 短超时，避免阻塞太久
                 if (ret > 0) {
                     process_mcu_data(&frame, g_app_ctx.recv_buffer);
+                }
+
+                if (g_vadpressed)
+                {
+                    g_vadpressed = 0;
+                    
+                    uint8_t cmd_data[3];
+
+                    cmd_data[0] = SET_OFFLINE_VOICE_CONFIG_CMD;
+                    cmd_data[1] = 0x05;
+                    cmd_data[2] = 0x01;
+
+                    LOG(LOG_LVL_INFO, "[%s] Sending vad wakeup command\r\n", APP_TAG);
+
+                    smartbot_uart_send(CMD_WORD, sizeof(cmd_data), cmd_data);
+
+                    g_listen = 1;
+                }
+
+                if (!g_olisten && g_listen)
+                {
+                    g_olisten = g_listen;
+                    // usr_listen(1);
+                    server_send_abort("wake_word_detected");
+                    user_app_play_local(AUDIO_RESOURCE_WAKEUP);
+                }
+                else if (g_olisten && !g_listen)
+                {
+                    g_olisten = g_listen;
+                    // usr_listen(0);
+                }
+
+                extern int g_got_ip;
+                if (!o_got_ip && g_got_ip)
+                {
+                    o_got_ip = g_got_ip;
+                    user_app_play_local(AUDIO_RESOURCE_CONNECTED);
+                }
+
+                if (!o_ap_start && g_ap_start)
+                {
+                    LOG(LOG_LVL_INFO, "[XZ] net config start\r\n");
+                    o_ap_start = g_ap_start;
+                    user_app_play_local(AUDIO_RESOURCE_NETCFG);
+                }
+
+                if (!o_ap_cfg_done && g_ap_cfg_done)
+                {
+                    LOG(LOG_LVL_INFO, "[XZ] net config done\r\n");
+                    o_ap_cfg_done = g_ap_cfg_done;
+                    user_app_play_local(AUDIO_RESOURCE_NETCFGDONE);
                 }
                 break;
 
@@ -390,6 +597,11 @@ static int32_t send_version_query(void)
     return 0;
 }
 
+static inline uint32_t le2be_u32(uint32_t le)
+{
+    return ((le & 0xFF) << 24) | ((le & 0xFF00) << 8) | ((le >> 16) & 0xFF) | ((le >> 24));
+}
+
 /**
  * @brief 发送MIC配置命令
  *
@@ -402,12 +614,12 @@ static int32_t send_mic_config(void)
     int32_t ret;
 
     /* 设置MIC配置参数 */
-    mic_config.sample_rate = 16000;  // 16kHz
+    mic_config.sample_rate = le2be_u32(16000);  // 16kHz
     mic_config.bit = 16;             // 16位
     mic_config.channels = 1;         // 单声道
     mic_config.mic_gain = 80;        // 增益80%
     mic_config.format = 0;           // PCM格式
-    mic_config.max_recv_len = 1024;  // 最大接收长度
+    mic_config.max_recv_len = le2be_u32(1024);  // 最大接收长度
 
     /* 构建命令数据 */
     cmd_data[0] = SET_MIC_PARAM_CMD;
@@ -436,11 +648,11 @@ static int32_t send_spk_config(void)
     int32_t ret;
 
     /* 设置SPK配置参数 */
-    spk_config.sample_rate = 16000;  // 16kHz
+    spk_config.sample_rate = le2be_u32(16000);  // 16kHz
     spk_config.bit = 16;             // 16位
     spk_config.spk_volume = 70;      // 音量70%
-    spk_config.format = 0;           // PCM格式
-    spk_config.max_send_len = 1024;  // 最大发送长度
+    spk_config.format = 2;           // PCM格式
+    spk_config.max_send_len = le2be_u32(520);  // 最大发送长度
 
     /* 构建命令数据 */
     cmd_data[0] = SET_SPK_PARAM_CMD;
@@ -482,6 +694,30 @@ static int32_t send_awake_config(void)
     return 0;
 }
 
+static int32_t send_offline_config(uint8_t cfg_cmd, uint8_t cfg_data)
+{
+    uint8_t cmd_data[3];
+    int32_t ret;
+
+    cmd_data[0] = SET_OFFLINE_VOICE_CONFIG_CMD;
+    cmd_data[1] = cfg_cmd;
+    cmd_data[2] = cfg_data;
+
+    if (cfg_cmd == 0x01) LOG(LOG_LVL_INFO, "[%s] ============= MIC %02X\r\n", APP_TAG, cfg_data);
+    if (cfg_cmd == 0x04) LOG(LOG_LVL_INFO, "[%s] ============= VAD %02X\r\n", APP_TAG, cfg_data);
+    if (cfg_cmd == 0x06) LOG(LOG_LVL_INFO, "[%s] ============= TIO %02X\r\n", APP_TAG, cfg_data);
+
+    // LOG(LOG_LVL_INFO, "[%s] Sending offline config %02X %02X\r\n", APP_TAG, cfg_cmd, cfg_data);
+
+    ret = smartbot_uart_send(CMD_WORD, sizeof(cmd_data), cmd_data);
+    if (ret < 0) {
+        LOG(LOG_LVL_ERROR, "[%s] Failed to send offline config command\r\n", APP_TAG);
+        return -1;
+    }
+
+    return 0;
+}
+
 /**
  * @brief 处理MCU发送的数据
  *
@@ -515,21 +751,59 @@ static int32_t process_mcu_data(SMARTBOT_FRAME *frame, uint8_t *data)
                 g_app_ctx.module_state = MODULE_STATE_VERSION_QUERY;
                 break;
 
-            case SEND_MIC_DATA_CMD:
-                /* 接收MIC数据 */
-                g_app_ctx.player_empty_buffer_num = data[1]; // 更新 8006 芯片播放器的buffer空闲数量
+            case SET_SPK_PARAM_CMD:
+                break;
 
-                ret = server_send_audio(&data[2], frame->data_len - 2);
-                if (ret < 0) {
-                    LOG(LOG_LVL_ERROR, "[%s] Failed to send audio data to Xiaozhi server\r\n", APP_TAG);
+            case SEND_MIC_DATA_CMD:
+            {
+                
+                /* 接收MIC数据 */
+                // g_app_ctx.player_empty_buffer_num = data[1]; // 更新 8006 芯片播放器的buffer空闲数量
+
+                int vad_status = data[1];
+
+                // LOG(LOG_LVL_INFO, "[%s] SEND_MIC_DATA_CMD vad_status %d\r\n", APP_TAG, vad_status);
+
+                switch (vad_status)
+                {
+                    case 0:
+                        // LOG(LOG_LVL_INFO, "[%s] start listen\r\n", APP_TAG);
+                        server_start_listen(SERVER_LISTEN_AUTO);
+                        break;
+
+                    case 1:
+                        // LOG(LOG_LVL_INFO, "[%s] Send mic data: %d\r\n", APP_TAG, frame->data_len - 2);
+                        ret = server_send_audio(&data[2], frame->data_len - 2);
+                        if (ret < 0) {
+                            LOG(LOG_LVL_ERROR, "[%s] Failed to send audio data to Xiaozhi server\r\n", APP_TAG);
+                        }
+                        break;
+
+                    case 2:
+                        g_listen = 0;
+                        // LOG(LOG_LVL_INFO, "[%s] stop listen\r\n", APP_TAG);
+                        send_offline_config(0x06, 0x01);
+                        server_stop_listen();
+                        break;
+
+                    default:
+                        break;
                 }
 
                 break;
+            }
 
             case RECV_SPK_DATA_CMD:
                 /* 处理SPK数据响应 */
-                LOG(LOG_LVL_INFO, "[%s] Received SPK data response\r\n", APP_TAG);
+                // LOG(LOG_LVL_INFO, "[%s] Received SPK data response\r\n", APP_TAG);
                 break;
+
+            case OFFLINE_WAKEUP_CMD:
+            {
+                LOG(LOG_LVL_INFO, "[%s] Received OFFLINE_WAKEUP_CMD\r\n", APP_TAG);
+                g_listen = 1;
+                break;
+            }
 
             default:
                 LOG(LOG_LVL_WARN, "[%s] Unknown sub command: 0x%02X\r\n", APP_TAG, sub_cmd);
@@ -549,29 +823,56 @@ static int32_t process_mcu_data(SMARTBOT_FRAME *frame, uint8_t *data)
  */
 static void audio_task_entry(void *arg)
 {
+    (void *)(arg);
+
     static audio_frame_t frame;
     int ret;
-    int retry_count = 0;
 
     LOG(LOG_LVL_INFO, "[%s] Audio task started\r\n", APP_TAG);
 
-    while (g_app_ctx.app_running) {
-        /* 等待信号量，表示有新的音频数据 */
-        if (audio_ringbuffer_wait(1000) == 0) {
-            /* 从循环缓冲区获取一帧音频数据 */
-            if (audio_ringbuffer_get(&frame) == 0) {
-                /* 发送数据到MCU */
-                do {
-                    if ((g_app_ctx.player_empty_buffer_num != 0)) {
-                        ret = send_spk_data(frame.data, frame.size, frame.type);
-                    }
-                } while (ret != 0 && g_app_ctx.app_running); // 如果发送失败且应用仍在运行则继续重试
-            }
+    while (g_app_ctx.app_running)
+    {
+        if (!g_app_ctx.play_local)
+        {
+            /* 等待信号量，表示有新的音频数据 */
+            if (audio_ringbuffer_wait(100) == 0) {
+                /* 从循环缓冲区获取一帧音频数据 */
+                if (audio_ringbuffer_get(&frame) == 0) {
+                    /* 发送数据到MCU */
+                    do {
+                        // if ((g_app_ctx.player_empty_buffer_num != 0)) {
+                            ret = send_spk_data(frame.data, frame.size, frame.type);
+                            OS_MsDelay(20);
+                        // }
+                        if (ret != 0) OS_MsDelay(10);
+                    } while (ret != 0 && g_app_ctx.app_running); // 如果发送失败且应用仍在运行则继续重试
+                }
 
-            g_app_ctx.player_empty_buffer_num--;
+                // g_app_ctx.player_empty_buffer_num--;
+            }
+            /* 短暂延时，避免CPU占用过高 */
+            OS_MsDelay(1);
         }
-        /* 短暂延时，避免CPU占用过高 */
-        OS_MsDelay(1);
+        else
+        {
+            uint8_t cmd_data[2] = {RECV_SPK_DATA_CMD, 0};
+            smartbot_uart_send(CMD_WORD, 2, cmd_data);
+            while (g_app_ctx.curr + g_app_ctx.framesize <= g_app_ctx.end)
+            {
+                do
+                {
+                    ret = send_spk_data(g_app_ctx.curr, g_app_ctx.framesize, 1);
+                    OS_MsDelay(30);
+                    if (ret != 0) OS_MsDelay(10);
+                }
+                while (ret != 0); // 如果发送失败且应用仍在运行则继续重试
+                g_app_ctx.curr += g_app_ctx.framesize;
+            }
+            OS_MsDelay(20);
+            g_app_ctx.play_local = 0;
+            cmd_data[1] = 2;
+            smartbot_uart_send(CMD_WORD, 2, cmd_data);
+        }
     }
 
     LOG(LOG_LVL_INFO, "[%s] Audio task exited\r\n", APP_TAG);
@@ -591,14 +892,15 @@ static void audio_task_entry(void *arg)
 static int32_t send_spk_data(uint8_t *data, uint16_t data_len, uint8_t frame_type)
 {
     uint8_t *cmd_data = NULL;
-    int32_t ret;
+    static uint32_t pktnum = 0;
+    int ret;
 
     if (data == NULL || data_len == 0) {
         return -1;
     }
 
     /* 分配命令数据缓冲区 */
-    cmd_data = OS_Malloc(data_len + 2); // +2 for sub-command and frame type
+    cmd_data = OS_Malloc(data_len + 6); // +2 for sub-command and frame type
     if (cmd_data == NULL) {
         LOG(LOG_LVL_ERROR, "[%s] Failed to allocate memory for SPK data\r\n", APP_TAG);
         return -1;
@@ -607,16 +909,19 @@ static int32_t send_spk_data(uint8_t *data, uint16_t data_len, uint8_t frame_typ
     /* 构建命令数据 */
     cmd_data[0] = RECV_SPK_DATA_CMD;  // 子命令
     cmd_data[1] = frame_type;         // 帧类型
-    memcpy(&cmd_data[2], data, data_len);
+    *((uint32_t *)&(cmd_data[2])) = le2be_u32(pktnum);
+    memcpy(&cmd_data[6], data, data_len);
 
     // 发送数据
-    ret = smartbot_uart_send(CMD_WORD, data_len + 2, cmd_data);
+    ret = smartbot_uart_send(CMD_WORD, data_len + 6, cmd_data);
     OS_Free(cmd_data);
 
     if (ret < 0) {
         LOG(LOG_LVL_ERROR, "[%s] Failed to send SPK data, ret: %d\r\n", APP_TAG, ret);
         return -1;
     }
+
+    pktnum++;
 
     return 0;
 }
