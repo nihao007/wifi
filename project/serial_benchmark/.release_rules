@@ -1,0 +1,16 @@
+# Release Rules Configuration File
+# Syntax: COMMAND [OPTIONS] TARGET
+
+# Special Variables:
+# ${ENV:VARIABLE}     - Reference to environment variable
+# ${RULES_DIR}        - Directory containing this rules file
+# ${RELEASE_DIR}      - Release output directory
+# ${WORKSPACE_ROOT}   - Root of the workspace
+
+# Commands:
+# DELETE path                  - Delete file or directory
+# CHECK_EXISTS path            - Verify file exists (fails if not found)
+# CHECK_NOT_EXISTS path        - Verify file doesn't exist (fails if found)
+# EXECUTE command              - Run shell command
+# COPY source destination      - Copy file or directory
+# REPLACE_TEXT file old new    - Replace text in file

@@ -16,6 +16,20 @@
 #include "flash_partition_table.h"
 
 
+#if defined(__CC_ARM)
+void *$Sub$$malloc(size_t size)
+{
+    void *addr = OS_Malloc(size);
+    return addr;
+}
+
+void $Sub$$free(void *addr)
+{
+    OS_Free(addr);
+}
+#endif
+
+
 int main (int argc, char* argv[])
 {
     LN_UNUSED(argc);
@@ -54,7 +68,7 @@ int main (int argc, char* argv[])
 
     //Init wifi stack.
     wifi_init();
-    wlib_pvtcmd_output_cb_set(ln_at_vprintf);
+//    wlib_pvtcmd_output_cb_set(ln_at_vprintf);
 
     //Init lwip stack.
     lwip_tcpip_init();

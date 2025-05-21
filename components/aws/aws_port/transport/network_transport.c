@@ -8,6 +8,7 @@
 
 #include "debug/log.h"
 
+#define TRANSPORT_SEND_RECV_TIMEOUT_MS ( 2000 ) //Transport timeout in milliseconds for transport send and receive.
 
 static void aws_ada_debug(void *ctx, int level,
         const char *file, int line, const char *str)
@@ -83,58 +84,41 @@ static int aws_ada_tls_config(NetworkContext_t * nw_context)
         }
     }
 
-    mbedtls_ssl_conf_authmode(&nw_context->tls.conf,
-                        MBEDTLS_SSL_VERIFY_REQUIRED);
-    mbedtls_ssl_conf_rng(&nw_context->tls.conf,
-                        mbedtls_ctr_drbg_random, &nw_context->tls.ctr_drbg);
-    mbedtls_ssl_conf_cert_profile(&nw_context->tls.conf,
-                        &nw_context->tls.certProfile);
-    mbedtls_ssl_conf_read_timeout(&nw_context->tls.conf, 5000);
+    // mbedtls_ssl_conf_max_frag_len(&nw_context->tls.conf, MBEDTLS_SSL_MAX_FRAG_LEN_4096); //MBEDTLS_SSL_MAX_FRAGMENT_LENGTH
+    mbedtls_ssl_conf_authmode(&nw_context->tls.conf, MBEDTLS_SSL_VERIFY_NONE); //MBEDTLS_SSL_VERIFY_NONE
+    mbedtls_ssl_conf_rng(&nw_context->tls.conf, mbedtls_ctr_drbg_random, &nw_context->tls.ctr_drbg);
+    mbedtls_ssl_conf_cert_profile(&nw_context->tls.conf, &nw_context->tls.certProfile);
+    mbedtls_ssl_conf_read_timeout(&nw_context->tls.conf, TRANSPORT_SEND_RECV_TIMEOUT_MS);
 
     mbedtls_ssl_conf_dbg(&nw_context->tls.conf, aws_ada_debug, NULL);           /* set debug log output api */
     mbedtls_debug_set_threshold(AWS_ADA_MBEDTLS_DEBUG_LOG_LEVEL);               /* set log output level: 0 - 5 */
 
-    ret = mbedtls_ctr_drbg_seed(&nw_context->tls.ctr_drbg,
-                        mbedtls_entropy_func, &nw_context->tls.entropy, NULL, 0);
+    ret = mbedtls_ctr_drbg_seed(&nw_context->tls.ctr_drbg, mbedtls_entropy_func, &nw_context->tls.entropy, NULL, 0);
     if( ret != 0 ) {
         LOG(LOG_LVL_ERROR, "mbedtls_ctr_drbg_seed error, return -0x%x\r\n", -ret);
         return ret;
     }
 
-    ret = mbedtls_x509_crt_parse(&nw_context->tls.cacert,
-                        (const unsigned char *)nw_context->server_root_ca_pem,
-                        nw_context->server_root_ca_pem_size);
-    if( ret != 0 ) {
-        LOG(LOG_LVL_ERROR, "parse root ca cert error, return -0x%x\r\n", -ret);
-        return ret;
-    }
+//    ret = mbedtls_x509_crt_parse(&nw_context->tls.cacert, (const unsigned char *)nw_context->server_root_ca_pem, nw_context->server_root_ca_pem_size);
+//    if( ret != 0 ) {
+//        LOG(LOG_LVL_ERROR, "parse root ca cert error, return -0x%x\r\n", -ret);
+//        return ret;
+//    }
+//    mbedtls_ssl_conf_ca_chain(&nw_context->tls.conf, &nw_context->tls.cacert, NULL);
 
-    mbedtls_ssl_conf_ca_chain(&nw_context->tls.conf,
-                        &nw_context->tls.cacert, NULL);
+    // ret = mbedtls_x509_crt_parse(&nw_context->tls.clicert, (const unsigned char *)nw_context->client_cert_pem, nw_context->client_cert_pem_size);
+    // if(ret != 0) {
+    //     LOG(LOG_LVL_ERROR, "parse client cert error, return -0x%x\r\n", -ret);
+    //     return ret;
+    // }
+    // ret = mbedtls_pk_parse_key(&nw_context->tls.pkey, (const unsigned char *)nw_context->client_key_pem, nw_context->client_key_pem_size, "", 0);
+    // if (ret != 0) {
+    //     LOG(LOG_LVL_ERROR, "parse client key error, return -0x%x\r\n", -ret);
+    //     return ret;
+    // }
+    // (void)mbedtls_ssl_conf_own_cert(&(nw_context->tls.conf), &(nw_context->tls.clicert), &(nw_context->tls.pkey));
 
-    ret = mbedtls_x509_crt_parse(&nw_context->tls.clicert,
-                        (const unsigned char *)nw_context->client_cert_pem,
-                        nw_context->client_cert_pem_size);
-    if(ret != 0) {
-        LOG(LOG_LVL_ERROR, "parse client cert error, return -0x%x\r\n", -ret);
-        return ret;
-    }
-
-    ret = mbedtls_pk_parse_key(&nw_context->tls.pkey,
-                        (const unsigned char *)nw_context->client_key_pem,
-                        nw_context->client_key_pem_size,
-                        "", 0);
-    if (ret != 0) {
-        LOG(LOG_LVL_ERROR, "parse client key error, return -0x%x\r\n", -ret);
-        return ret;
-    }
-
-    (void)mbedtls_ssl_conf_own_cert(&(nw_context->tls.conf),
-                        &(nw_context->tls.clicert),
-                        &(nw_context->tls.pkey));
-
-    if ((ret = mbedtls_ssl_set_hostname(&nw_context->tls.ssl,
-                        (const char *)nw_context->hostname)) != 0) {
+    if ((ret = mbedtls_ssl_set_hostname(&nw_context->tls.ssl, (const char *)nw_context->hostname)) != 0) {
         LOG(LOG_LVL_ERROR, "set hostname error, return -0x%x\r\n", -ret);
         return ret;
     }
@@ -242,6 +226,8 @@ int32_t aws_ada_tls_send(NetworkContext_t *nw_context, const void *data, size_t 
         ret = 0;
     } else if (ret < 0) {
         LOG(LOG_LVL_ERROR, "mbedtls_client_write data error, return -0x%x\r\n", -ret);
+    } else {
+//        hexdump(1, "mq_send", (void *)data, ret);
     }
 
     return ret;
@@ -259,6 +245,8 @@ int32_t aws_ada_tls_recv(NetworkContext_t *nw_context, void *data, size_t data_l
         ret = 0;
     } else if (ret < 0) {
         LOG(LOG_LVL_ERROR, "mbedtls_client_read data error, return -0x%x\r\n", -ret);
+    } else {
+//        hexdump(1, "mq_recv", (void *)data, ret);
     }
 
     return ret;

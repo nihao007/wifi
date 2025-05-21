@@ -57,8 +57,8 @@ else()
 set(PROJ_ALL_SRC
     app/main.c
     app/usr_app.c
+    app/smartbot/smartbot_protocol.c
     app/smartbot/smartbot.c
-    app/servers/server.c
     app/servers/xiaozhi/xiaozhi_server.c
     app/network/app_web_server.c
     app/network/app_ap_dns.c

@@ -184,6 +184,19 @@ int audio_buffer_clear(void)
     return 0;
 }
 
+int audio_buffer_block_cnt(void)
+{
+    int cnt = 0;
+
+    OS_MutexLock(&_mutex, OS_WAIT_FOREVER);
+
+    cnt = list_len(&_audio_head);
+
+    OS_MutexUnlock(&_mutex);
+
+    return cnt;
+}
+
 int audio_buffer_debug(void)
 {
     if (_is_initialized)

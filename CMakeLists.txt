@@ -99,6 +99,7 @@ option(COMP_LWIP_SUPPORT        "Light weight TCP/IP stack."                OFF)
 ###########################   define module top dir   ##########################
 ################################################################################
 set(MCU_LN882X_DIR              ${LN_SDK_ROOT}/mcu)
+set(COMP_AWS_DIR                ${LN_SDK_ROOT}/components/aws)
 set(COMP_BLE_DIR                ${LN_SDK_ROOT}/components/ble)
 set(COMP_FOTA_DIR               ${LN_SDK_ROOT}/components/fota)
 set(COMP_KV_DIR                 ${LN_SDK_ROOT}/components/fs/kv)

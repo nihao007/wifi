@@ -75,6 +75,23 @@ include_directories(${COMP_MBEDTLS_DIR}/port_ln/include)
 list(APPEND MODULE_SRC ${MBEDTLS_SRC})
 list(APPEND MODULE_SRC ${MBEDTLS_WRAPPER_SRC})
 
+###################################  aws    ####################################
+set(AWS_SRC
+    ${COMP_AWS_DIR}/aws_port/posix_compat/clock_freertos.c
+    ${COMP_AWS_DIR}/aws_port/transport/network_transport.c
+    ${COMP_AWS_DIR}/aws-iot-device-sdk-embedded-C/libraries/standard/coreMQTT/source/core_mqtt.c
+    ${COMP_AWS_DIR}/aws-iot-device-sdk-embedded-C/libraries/standard/coreMQTT/source/core_mqtt_serializer.c
+    ${COMP_AWS_DIR}/aws-iot-device-sdk-embedded-C/libraries/standard/coreMQTT/source/core_mqtt_state.c
+    ${COMP_AWS_DIR}/aws-iot-device-sdk-embedded-C/libraries/standard/backoffAlgorithm/source/backoff_algorithm.c
+)
+include_directories(${COMP_AWS_DIR}/aws_port/transport)
+include_directories(${COMP_AWS_DIR}/aws_port/posix_compat)
+include_directories(${COMP_AWS_DIR}/aws_port/logging-stack)
+include_directories(${COMP_AWS_DIR}/aws-iot-device-sdk-embedded-C/libraries/standard/coreMQTT/source/interface)
+include_directories(${COMP_AWS_DIR}/aws-iot-device-sdk-embedded-C/libraries/standard/coreMQTT/source/include)
+include_directories(${COMP_AWS_DIR}/aws-iot-device-sdk-embedded-C/libraries/standard/backoffAlgorithm/source/include)
+list(APPEND MODULE_SRC ${AWS_SRC})
+
 ###################################  utils  ####################################
 set(UTILS_SRC
     ${COMP_UTILS_DIR}/debug/CmBacktrace/cm_backtrace.c
@@ -95,6 +112,8 @@ set(UTILS_SRC
     ${COMP_UTILS_DIR}/wrap_stdio.c
     ${COMP_UTILS_DIR}/linux_compat/linux_compat_time.c
     ${COMP_UTILS_DIR}/mempool/mempool.c
+    ${COMP_UTILS_DIR}/ringbuffer/ringbuffer.c
+    ${COMP_UTILS_DIR}/ringbuffer/ringbuffer_ext.c
 )
 
 include_directories(${COMP_UTILS_DIR})
@@ -105,6 +124,7 @@ include_directories(${COMP_UTILS_DIR}/debug)
 include_directories(${COMP_UTILS_DIR}/debug/CmBacktrace)
 include_directories(${COMP_UTILS_DIR}/linux_compat)
 include_directories(${COMP_UTILS_DIR}/mempool)
+include_directories(${COMP_UTILS_DIR}/ringbuffer)
 list(APPEND MODULE_SRC ${UTILS_SRC})
 
 ###################################  serial  ###################################
@@ -158,3 +178,10 @@ set(CJSON_SRC
 )
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/modules/cJSON-1.7.18)
 list(APPEND MODULE_SRC ${CJSON_SRC})
+
+###################################  MQTT  #####################################
+set(MQTT_SRC
+    ${CMAKE_CURRENT_SOURCE_DIR}/mqtt_client/mqtt_client.c
+)
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/mqtt_client)
+list(APPEND MODULE_SRC ${MQTT_SRC})

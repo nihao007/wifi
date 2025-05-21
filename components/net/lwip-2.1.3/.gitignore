@@ -17,4 +17,3 @@
 /test/fuzz/lwip_fuzz
 /test/fuzz/.depend
 /build
-!src/apps/websocket/libwebsocket_client.a

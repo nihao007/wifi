@@ -7,7 +7,7 @@ extern "C" {
 
 #include <stdint.h>
 
-#define AUDIO_POOL_BLOCK_COUNT  (50)
+#define AUDIO_POOL_BLOCK_COUNT  (100)
 #define AUDIO_POOL_BLOCK_SIZE   (256)
 
 int audio_buffer_init(void);
@@ -21,6 +21,8 @@ uint8_t *audio_buffer_peek(uint16_t *size);
 int audio_buffer_dequeue(void);
 
 int audio_buffer_clear(void);
+
+int audio_buffer_block_cnt(void);
 
 int audio_buffer_is_empty(void);
 

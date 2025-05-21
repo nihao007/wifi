@@ -65,7 +65,7 @@ static ln_uart_t ln_uart_insts[] =
 
 static void (*on_recv)(uint8_t *data, uint16_t size);
 
-static void uart_aysc_init_instance(ln_uart_t *ln_uart)
+static void uart_async_init_uart(ln_uart_t *ln_uart)
 {
     uart_init_t_def huart = {0};
 
@@ -199,7 +199,7 @@ void uart_aysnc_init(void (*on_recv_callback)(uint8_t *, uint16_t))
 {
     for (int i = 0; i < sizeof(ln_uart_insts) / sizeof(ln_uart_insts[0]); ++i)
     {
-        uart_aysc_init_instance(&ln_uart_insts[i]);
+        uart_async_init_uart(&ln_uart_insts[i]);
         uart_async_init_dma(&ln_uart_insts[i]);
     }
 

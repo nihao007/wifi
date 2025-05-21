@@ -19,25 +19,28 @@
 #include "ln882h.h"
 #include "hal/hal_flash.h"
 #include "usr_app.h"
-#include "app_web_server.h"
-#include "smartbot.h"
-#include "audio_buffer.h"
-#include "server.h"
+
+#include "servers/server_interface.h"
+#include "smartbot/smartbot.h"
+#include "audio/audio_buffer.h"
 
 #define PM_DEFAULT_SLEEP_MODE             (ACTIVE)
 #define PM_WIFI_DEFAULT_PS_MODE           (WIFI_NO_POWERSAVE)
 #define WIFI_TEMP_CALIBRATE               (1)
-#define WIFI_AP_CONFIG_ENABLE             (1)
+#define WIFI_AP_CONFIG_ENABLE             0//(1)
+
+#if WIFI_AP_CONFIG_ENABLE
+    #define CONFIG_AP_CONFIG_PORT         (GPIOA_BASE)
+    #define CONFIG_AP_CONFIG_PIN          (GPIO_PIN_10)
+#endif
+
+#define CONFIG_NET_STATUS_PORT            (GPIOA_BASE)
+#define CONFIG_NET_STATUS_PIN             (GPIO_PIN_11)
 
 #define WIFI_USER_USE_WPA3                (1) /* 0: Not use; 1: Use */
 
 #define USR_APP_TASK_STACK_SIZE           (4*1024) //Byte
 
-#if (LWIP_DHCP == 0)
-    #define LOCAL_STATIC_IP_ADDR "192.168.1.123"
-    #define LOCAL_STATIC_GW_ADDR "192.168.1.1"
-    #define LOCAL_STATIC_NM_ADDR "255.255.255.0"
-#endif
 
 #if WIFI_TEMP_CALIBRATE
 static OS_Thread_t g_temp_cal_thread;
@@ -128,10 +131,10 @@ static void usr_net_config_button_init(void)
 {
     gpio_init_t_def gpio_init =
     {
-        .pin = GPIO_PIN_10,
+        .pin = CONFIG_AP_CONFIG_PIN,
     };
 
-    hal_gpio_init(GPIOA_BASE, &gpio_init);
+    hal_gpio_init(CONFIG_AP_CONFIG_PORT, &gpio_init);
 
     OS_TimerStart(&g_net_config_timer);
 }
@@ -142,7 +145,7 @@ static void usr_net_config_button_check(void *parameter)
 
     LN_UNUSED(parameter);
 
-    if (hal_gpio_pin_read(GPIOA_BASE, GPIO_PIN_10) == 0)
+    if (hal_gpio_pin_read(CONFIG_AP_CONFIG_PORT, CONFIG_AP_CONFIG_PIN) == 0)
     {
         // LOG(LOG_LVL_INFO, "[user] net config pin pressed %d times\r\n", net_config_gpio_sta);
         net_config_gpio_sta++;
@@ -173,9 +176,9 @@ static void usr_net_status_led_init(void)
     memset(&gpio_init, 0, sizeof(gpio_init));
 
     gpio_init.dir   = GPIO_OUTPUT;
-    gpio_init.pin   = GPIO_PIN_11;
+    gpio_init.pin   = CONFIG_NET_STATUS_PIN;
     gpio_init.speed = GPIO_HIGH_SPEED;
-    hal_gpio_init(GPIOA_BASE,&gpio_init);
+    hal_gpio_init(CONFIG_NET_STATUS_PORT, &gpio_init);
 
     OS_TimerStart(&g_net_status_timer);
 }
@@ -183,13 +186,13 @@ static void usr_net_status_led_init(void)
 static void usr_net_status(void *parameter)
 {
     LN_UNUSED(parameter);
-    if (!server_if_is_connected())
+    if (!server_if_is_audio_channel_opened())
     {
-        hal_gpio_pin_set(GPIOA_BASE, GPIO_PIN_11);
+        hal_gpio_pin_set(CONFIG_NET_STATUS_PORT, CONFIG_NET_STATUS_PIN);
     }
     else
     {
-        hal_gpio_pin_reset(GPIOA_BASE, GPIO_PIN_11);
+        hal_gpio_pin_reset(CONFIG_NET_STATUS_PORT, CONFIG_NET_STATUS_PIN);
     }
 }
 
@@ -220,11 +223,6 @@ static void wifi_scan_complete_cb(void * arg)
     wifi_manager_ap_list_update_enable(LN_TRUE);
 }
 
-static void wifi_connect_failed_cb(void * arg)
-{
-    wifi_sta_connect_failed_reason_t reason = *(wifi_sta_connect_failed_reason_t*)arg;
-    LOG(LOG_LVL_INFO, "############ wifi_connect_failed!, reason = %d, please retry. ############\r\n", reason);
-}
 
 static void wifi_init_sta(void)
 {
@@ -240,20 +238,9 @@ static void wifi_init_sta(void)
     netdev_set_active(NETIF_IDX_STA);
     sysparam_sta_mac_update((const uint8_t *)mac_addr);
 
-    // static ip address
-    {
-        #if (LWIP_DHCP == 0)
-            tcpip_ip_info_t  ip_info;
-            ip_info.ip.addr      = ipaddr_addr((const char *)LOCAL_STATIC_IP_ADDR);
-            ip_info.gw.addr      = ipaddr_addr((const char *)LOCAL_STATIC_GW_ADDR);
-            ip_info.netmask.addr = ipaddr_addr((const char *)LOCAL_STATIC_NM_ADDR);
-            netdev_set_ip_info(NETIF_IDX_STA, &ip_info);
-        #endif
-    }
-
     //3. wifi start
     wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_SCAN_COMPLETE, &wifi_scan_complete_cb);
-    wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_CONNECT_FAILED, &wifi_connect_failed_cb);
+//    wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_CONNECT_FAILED, &wifi_connect_failed_cb);
 #if (WIFI_USER_USE_WPA3 == 1)
     extern void ln_wpa_sae_enable(void);
     ln_wpa_sae_enable();
@@ -327,26 +314,9 @@ static void wifi_init_ap(void)
     }
 }
 
-static void wifi_connect_status_dump(void)
-{
-    wifi_sta_connect_failed_reason_t reason = WIFI_STA_CONN_SUCCESSFUL;
-    wifi_sta_conn_fail_detail_t detail = {0};
-    wifi_get_sta_conn_fail_reason(&reason);
-    wifi_get_sta_conn_fail_detail(&detail);
-
-    return;
-    LOG(LOG_LVL_INFO, "[user] reason: %d \r\n", reason);
-    LOG(LOG_LVL_INFO, "[802.11] reason: %d; status: %d; private: 0x%02x%02x\r\n",
-        detail.reason_code,
-        detail.status_code,
-        detail.private_err_code[1],
-        detail.private_err_code[0]);
-}
-
 static void usr_app_task_entry(void *params)
 {
     int ret;
-    bool is_sta_mode = false;
     LN_UNUSED(params);
 
     wifi_manager_init();
@@ -369,16 +339,11 @@ static void usr_app_task_entry(void *params)
         LOG(LOG_LVL_INFO, "[user] connect_cfg.ssid: %s\r\n", connect.ssid);
         LOG(LOG_LVL_INFO, "[user] sysparam_sta_conn_cfg_get success, start sta mode\r\n");
         wifi_init_sta();
-        is_sta_mode = true;
-        wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_CONNECTED, &server_network_connected_callback);
     }
 
     while(1)
     {
         OS_MsDelay(5000);
-        if (wifi_current_mode_get() == WIFI_MODE_STATION) {
-            wifi_connect_status_dump();
-        }
 
         LOG(LOG_LVL_INFO, "[APP] OS_GetFreeHeapSize: %d\r\n", OS_GetFreeHeapSize());
         audio_buffer_debug();
@@ -413,11 +378,9 @@ static void temp_cal_app_task_entry(void *params)
         curr_adc = (adc_val & 0xFFF);
 
         cnt++;
-        if ((cnt % 60) == 0) {
-            LOG(LOG_LVL_INFO, "adc raw: %4d, temp_IC: %4d\r\n",
-                    curr_adc, (int16_t)(25 + (curr_adc - 770) / 2.54f));
-            LOG(LOG_LVL_INFO, "Total:%d; Free:%ld;\r\n",
-                    OS_HeapSizeGet(), OS_GetFreeHeapSize());
+        if ((cnt % 10) == 0) {
+            LOG(LOG_LVL_INFO, "adc raw: %4d, temp_IC: %4d\r\n", curr_adc, (int16_t)(25 + (curr_adc - 770) / 2.54f));
+            LOG(LOG_LVL_INFO, "Total:%d; Free:%ld;\r\n", OS_HeapSizeGet(), OS_GetFreeHeapSize());
         }
     }
 }
@@ -426,20 +389,7 @@ void creat_usr_app_task(void)
 {
     {
         ln_pm_sleep_mode_set(PM_DEFAULT_SLEEP_MODE);
-
-        /**
-         * CLK_G_EFUSE: For wifi temp calibration
-         * CLK_G_BLE  CLK_G_I2S  CLK_G_WS2811  CLK_G_DBGH  CLK_G_SDIO  CLK_G_EFUSE  CLK_G_AES
-        */
         ln_pm_always_clk_disable_select(CLK_G_I2S | CLK_G_WS2811 | CLK_G_SDIO | CLK_G_AES);
-
-        /**
-         * ADC0: For wifi temp calibration
-         * TIM3: For wifi pvtcmd evm test
-         * CLK_G_ADC  CLK_G_GPIOA  CLK_G_GPIOB  CLK_G_SPI0  CLK_G_SPI1  CLK_G_I2C0  CLK_G_UART1  CLK_G_UART2
-         * CLK_G_WDT  CLK_G_TIM_REG  CLK_G_TIM1  CLK_G_TIM2  CLK_G_TIM3  CLK_G_TIM4  CLK_G_MAC  CLK_G_DMA
-         * CLK_G_RF  CLK_G_ADV_TIMER  CLK_G_TRNG
-        */
         ln_pm_lightsleep_clk_disable_select(CLK_G_GPIOA | CLK_G_GPIOB | CLK_G_SPI0 | CLK_G_SPI1 | CLK_G_I2C0 |
                                             CLK_G_UART1 | CLK_G_UART2 | CLK_G_WDT | CLK_G_TIM1 | CLK_G_TIM2 | CLK_G_MAC | CLK_G_DMA | CLK_G_RF | CLK_G_ADV_TIMER| CLK_G_TRNG);
     }
@@ -454,6 +404,7 @@ void creat_usr_app_task(void)
         LN_ASSERT(1);
     }
 
+    server_if_task_create();
     audio_buffer_init();
     smartbot_init();
 

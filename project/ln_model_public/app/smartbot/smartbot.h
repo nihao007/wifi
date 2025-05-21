@@ -17,6 +17,16 @@ typedef enum smartbot_audio_resource
 }
 sbot_audio_res_t;
 
+#define SBOT_AUDIO_RES_TABLE        \
+{                                   \
+    &audio_res_wakeup,              \
+    &audio_res_batlow,              \
+    &audio_res_connected,           \
+    &audio_res_netcfg,              \
+    &audio_res_netcfgdone,          \
+    &audio_res_netcfgfailed,        \
+}
+
 typedef enum smartbot_packet_indicator
 {
     SBOT_PKT_INDI_START = 0,
@@ -31,7 +41,7 @@ int smartbot_external_wakeup(void);
 
 int smartbot_audio_play_local(sbot_audio_res_t res);
 
-int smartbot_audio_play_stream(sbot_pkt_indi_t indicator);
+int smartbot_audio_play_stream(void);
 
 #ifdef __cplusplus
 }

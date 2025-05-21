@@ -265,10 +265,5 @@ a lot of data that needs to be copied, this should be set high. */
   #define CHECKSUM_GEN_ICMP               1
 #endif
 
-/* ---------- Websocket client options ----------*/
-#define LWIP_ALTCP                      1
-#define LWIP_ALTCP_TLS                  1
-#define LWIP_ALTCP_TLS_MBEDTLS          1
-
 #endif /* __LWIP_CFG_H__ */
 

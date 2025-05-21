@@ -16,9 +16,6 @@ set(COREFILES
     core/tcp.c
     core/timeouts.c
     core/udp.c
-    core/altcp.c
-    core/altcp_alloc.c
-    core/altcp_tcp.c
     # core/mem.c
 )
 
@@ -174,19 +171,6 @@ set(TFTPFILES
     apps/tftp/tftp_server.c
 )
 
-# WEBSOCKETFILES: Websocket client
-set(WEBSOCKETFILES
-    apps/websocket/websocket_client.c
-    apps/websocket/base64-decode.c
-    apps/websocket/sha-1.c
-)
-
-# ALTCP_TLS_FILES: ALTCP TLS support
-set(ALTCP_TLS_FILES
-    apps/altcp_tls/altcp_tls_mbedtls.c
-    apps/altcp_tls/altcp_tls_mbedtls_mem.c
-)
-
 # LWIPAPPFILES: All LWIP APPs
 set(LWIPAPPFILES
     ${SNMPFILES}
@@ -197,8 +181,6 @@ set(LWIPAPPFILES
     ${NETBIOSNSFILES}
     ${TFTPFILES}
     ${MQTTFILES}
-    ${WEBSOCKETFILES}
-    ${ALTCP_TLS_FILES}
 )
 
 set(LWIP_SRC_C
@@ -209,12 +191,7 @@ set(LWIP_SRC_C
     ${HTTPDFILES}
     port/ln_osal/netif/ethernetif.c
     port/ln_osal/arch/sys_arch.c
-
 )
-
-# If you want to include the websocket client, add it to LWIP_SRC_C
-# Uncomment the following line to include websocket client
-set(LWIP_SRC_C ${LWIP_SRC_C} ${WEBSOCKETFILES} ${ALTCP_TLS_FILES})
 
 set(lwip_static_target "lwip")
 add_library(${lwip_static_target} STATIC ${LWIP_SRC_C})
@@ -244,6 +221,4 @@ target_include_directories(${lwip_static_target}
     ${COMP_KERNEL_DIR}
     ${COMP_KERNEL_DIR}/FreeRTOS/Source/include
     ${COMP_KERNEL_DIR}/FreeRTOS/Source/portable/GCC/ARM_CM4F
-    ${COMP_MBEDTLS_DIR}/include
-    ${COMP_MBEDTLS_DIR}/port_ln/include
 )
