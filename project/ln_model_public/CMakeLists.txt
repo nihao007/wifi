@@ -18,21 +18,6 @@ target_include_directories(uart_protocol PUBLIC
     bsp
 )
 
-add_library(usr_app_xiaozhi_core
-    app/usr_app_xiaozhi_core.c
-)
-target_include_directories(usr_app_xiaozhi_core PUBLIC
-    ${LN_SDK_ROOT}/components
-    app/protocols
-    app/servers/xiaozhi
-    app
-    cfg
-)
-target_link_libraries(usr_app_xiaozhi_core
-    PRIVATE
-        uart_protocol
-)
-
 add_library(websocket_client
     ${LN_SDK_ROOT}/components/net/lwip-2.1.3/src/apps/websocket/websocket_client.c
 )
@@ -56,11 +41,6 @@ add_custom_command(TARGET uart_protocol POST_BUILD
     COMMENT "Copying uart_protocol library to ${LIB_OUTPUT_PATH}"
 )
 
-add_custom_command(TARGET usr_app_xiaozhi_core POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:usr_app_xiaozhi_core> ${LIB_OUTPUT_PATH}/
-    COMMENT "Copying usr_app_xiaozhi_core library to ${LIB_OUTPUT_PATH}"
-)
-
 add_custom_command(TARGET websocket_client POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:websocket_client> ${LN_SDK_ROOT}/components/net/lwip-2.1.3/src/apps/websocket/
     COMMENT "Copying websocket_client library to ${LN_SDK_ROOT}/components/net/lwip-2.1.3/src/apps/websocket/"
@@ -68,7 +48,7 @@ add_custom_command(TARGET websocket_client POST_BUILD
 
 # 添加一个自定义目标，用于显示拷贝完成信息
 add_custom_target(copy_libs ALL
-    DEPENDS uart_protocol usr_app_xiaozhi_core websocket_client
+    DEPENDS uart_protocol websocket_client
     COMMAND ${CMAKE_COMMAND} -E echo "All libraries have been copied to ${LIB_OUTPUT_PATH}"
 )
 
@@ -77,19 +57,20 @@ else()
 set(PROJ_ALL_SRC
     app/main.c
     app/usr_app.c
-    app/protocols/uart_protocol.c
-    app/usr_app_xiaozhi_core.c
+    app/smartbot/smartbot.c
+    app/servers/server.c
     app/servers/xiaozhi/xiaozhi_server.c
-    app/app_web_server.c
-    app/app_ap_dns.c
-    app/audio_ringbuffer.c
-    app/audio_res_batlow.c
-    app/audio_res_connected.c
-    app/audio_res_netcfg.c
-    app/audio_res_netcfgdone.c
-    app/audio_res_netcfgfailed.c
-    app/audio_res_wakeup.c
+    app/network/app_web_server.c
+    app/network/app_ap_dns.c
+    app/audio/audio_res_batlow.c
+    app/audio/audio_res_connected.c
+    app/audio/audio_res_netcfg.c
+    app/audio/audio_res_netcfgdone.c
+    app/audio/audio_res_netcfgfailed.c
+    app/audio/audio_res_wakeup.c
+    app/audio/audio_buffer.c
     bsp/serial_hw.c
+    bsp/serial_async.c
     bsp/drv_adc_measure.c
     startup/startup_${CHIP_SERIAL}_gcc.c
     ${MODULE_SRC}
@@ -126,8 +107,10 @@ target_include_directories(${pro_executable_target}
     bsp
     cfg
     modules
+    app/smartbot
+    app/network
+    app/audio
     app/servers
-    app/protocols
 )
 
 include(gcc/gcc-custom-build-stage.cmake)

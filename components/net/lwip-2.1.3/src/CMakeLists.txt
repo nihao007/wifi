@@ -238,8 +238,6 @@ target_include_directories(${lwip_static_target}
     include/lwip/prot
     include/lwip/priv
     include/netif
-    include/posix
-    include/posix/sys
     port/ln_osal/include
     ${COMP_DHCPD_DIR}
     ${COMP_WIFI_DIR}/wifi_manager

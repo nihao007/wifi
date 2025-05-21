@@ -87,6 +87,7 @@
 #include "lwip/apps/http_client.h"
 #include "lwip/apps/websocket_client.h"
 #include "lws-sha1-base64.h"
+#include "string.h"
 
 #ifndef LWIP_ALTCP
 #error "NEED LWIP_ALTCP"
@@ -143,7 +144,7 @@ wsock_init(wsock_state_t *pws, int ssl_enabled, int ping_enabled, wsapp_fn messa
 
     // Initialize the websocket state struct
     LWIP_ASSERT("pws != NULL", pws != NULL);
-    bzero((char *)pws, sizeof(wsock_state_t));
+    memset((char *)pws, 0, sizeof(wsock_state_t));
 
     pws->ssl_enabled     = ssl_enabled;
     pws->ping_enabled    = ping_enabled;
@@ -168,8 +169,8 @@ wsock_init(wsock_state_t *pws, int ssl_enabled, int ping_enabled, wsapp_fn messa
     LWIP_ASSERT("pws->pcb != NULL", pws->pcb != NULL);
 
     // Generate a websocket key for the session - needed for both SSL and non-SSL.
-    bzero(keybuf, sizeof(keybuf));
-    bzero(keyhash, sizeof(keyhash));
+    memset(keybuf, 0, sizeof(keybuf));
+    memset(keyhash, 0, sizeof(keyhash));
 
     // read 16 random bytes into keyhash
     for(int i = 0; i <= 16; i++) keyhash[i] = rand();
@@ -179,9 +180,9 @@ wsock_init(wsock_state_t *pws, int ssl_enabled, int ping_enabled, wsapp_fn messa
     pws->client_key[39] = '\0'; // enforce composed length below keybuf sizeof
 
     // generate the expected server response and store it in the ws state
-    n = sprintf(keybuf, "%s258EAFA5-E914-47DA-95CA-C5AB0DC85B11", pws->client_key);
-    lws_SHA1((unsigned char *)keybuf, (unsigned int)n, (unsigned char *)keyhash);
-    lws_b64_encode_string(keyhash, 20, &(pws->server_rsp[0]), WSOCK_KEY_SIZE);
+    // n = sprintf(keybuf, "%s258EAFA5-E914-47DA-95CA-C5AB0DC85B11", pws->client_key);
+    // lws_SHA1((unsigned char *)keybuf, (unsigned int)n, (unsigned char *)keyhash);
+    // lws_b64_encode_string(keyhash, 20, &(pws->server_rsp[0]), WSOCK_KEY_SIZE);
 
     // Release the connection after idle timeout.
     pws->timeout_ticks = WSOCK_POLL_TIMEOUT;
@@ -458,6 +459,7 @@ wsock_connect_dns(wsock_state_t* pws, const char* srvname)
         if (wsverbose) {
             printf("connecting valid IP\n");
         }
+        printf("pws->remote_addr:[%s]", ip4addr_ntoa(&pws->remote_addr));
         err = wsock_connect_addr(pws, &pws->remote_addr);
     }
     else if (err == ERR_INPROGRESS)
@@ -1099,7 +1101,7 @@ wsock_write(wsock_state_t *pws, const char *buf, u16_t buflen, uint8_t opcode)
     memcpy(pws->request->payload, hdr, hdrlen);
 
     // Copy the masked buffer into the pbuf request payload, after the header.
-    char *p = pws->request->payload + hdrlen;
+    char *p = (char *)(pws->request->payload) + hdrlen;
     for(int i = 0; i < buflen; i++)
         p[i] = buf[i] ^ (maskkey[ i % 4 ]);
 
@@ -1116,7 +1118,7 @@ wsock_write(wsock_state_t *pws, const char *buf, u16_t buflen, uint8_t opcode)
     err = altcp_write(pws->pcb, pws->request->payload, pws->request->len, TCP_WRITE_FLAG_COPY);
     if (err != ERR_OK)
     {
-        printf("altcp_write() failed - closing wsock\n");
+        printf("altcp_write() failed - closing wsock [err = %d]\r\n", err);
         return wsock_close(pws, WSOCK_RESULT_ERR_UNKNOWN, err);
     }
 
@@ -1250,7 +1252,7 @@ wsock_create_handshake(const char* host, const char *wspath, u16_t port,
     if(prothdr)      hslen += snprintf(NULL, 0, protfmt,  prothdr);
 
     // Use a common handshake header for the last format
-    hslen += snprintf(NULL, 0, endfmt);
+    hslen += snprintf(NULL, 0, "%s", endfmt);
 
     // If we are only calculating length for the headers, then we're done.
     if(!buf) return hslen;
@@ -1432,7 +1434,7 @@ wsock_create_handshake_with_headers(const char* host, const char *wspath, u16_t 
     }
 
     // Use a common handshake header for the last format
-    hslen += snprintf(NULL, 0, endfmt);
+    hslen += snprintf(NULL, 0, "%s", endfmt);
 
     // If we are only calculating length for the headers, then we're done.
     if(!buf) return hslen;
@@ -1538,8 +1540,7 @@ wsock_connect_with_headers(wsock_state_t *pws, const char *srvname, const char *
                                              headers, headers_count,  // additional headers
                                              (char *)pws->request->payload, len + 1); // user buffer
 
-    if(wsverbose)
-        printf("HANDSHAKE: %s\n", pws->request->payload);
+    printf("HANDSHAKE: %s\r\n", pws->request->payload);
 
     // Finally, connect to the server and send the request.
     err = wsock_connect_dns(pws, srvname);

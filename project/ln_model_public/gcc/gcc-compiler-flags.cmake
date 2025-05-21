@@ -10,11 +10,11 @@ set(MCU         "-mthumb  -mabi=aapcs  ${CPU}  ${FPU}  ${FLOAT_ABI}")
 
 set(C_WARNFLAGS   "-Wall  -Wextra  -Wundef  -Wshadow  -Wredundant-decls        \
     -Wstrict-prototypes  -Wimplicit-function-declaration  -Wmissing-prototypes \
-    -Wdouble-promotion  -Wfloat-conversion  -pedantic -Wformat=2 "
+    -Wdouble-promotion  -Wfloat-conversion -Wformat=2 "
 )
 
 set(CXX_WARNFLAGS   "-Wall  -Wextra  -Wundef  -Wshadow  -Wredundant-decls      \
-    -Wmissing-declarations -Wdouble-promotion  -Wfloat-conversion  -pedantic"
+    -Wmissing-declarations -Wdouble-promotion  -Wfloat-conversion"
 )
 
 set(PREPFLAGS   "-MD -MP")
@@ -36,7 +36,7 @@ set(CMAKE_C_FLAGS_DEBUG   "-ggdb"
   CACHE INTERNAL  "Flags used by the C compiler during DEBUG builds."
 )
 
-set(CMAKE_C_FLAGS_RELEASE "-O1 -DNDEBUG"
+set(CMAKE_C_FLAGS_RELEASE "-O1"
   CACHE INTERNAL  "Flags used by the C compiler during RELEASE builds."
 )
 
@@ -52,7 +52,7 @@ set(CMAKE_CXX_FLAGS_DEBUG   "-ggdb"
   CACHE INTERNAL  "Flags used by the CXX compiler during DEBUG builds."
 )
 
-set(CMAKE_CXX_FLAGS_RELEASE "-O1 -DNDEBUG"
+set(CMAKE_CXX_FLAGS_RELEASE "-O1"
   CACHE INTERNAL  "Flags used by the CXX compiler during RELEASE builds."
 )
 

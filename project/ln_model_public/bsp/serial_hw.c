@@ -506,10 +506,10 @@ void UART0_IRQHandler(void)
     serial_uart0_isr_callback();
 }
 
-void UART1_IRQHandler(void)
-{
-    serial_uart1_isr_callback();
-}
+// void UART1_IRQHandler(void)
+// {
+//     serial_uart1_isr_callback();
+// }
 
 void UART2_IRQHandler(void)
 {

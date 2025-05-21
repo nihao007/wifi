@@ -58,12 +58,12 @@
 /*
  * Hardware config
  */
-#define CFG_UART0_TX_BUF_SIZE      256
+#define CFG_UART0_TX_BUF_SIZE      32
 #define CFG_UART0_RX_BUF_SIZE      256
-#define CFG_UART1_TX_BUF_SIZE      128
-#define CFG_UART1_RX_BUF_SIZE      256
-#define CFG_UART2_TX_BUF_SIZE      128
-#define CFG_UART2_RX_BUF_SIZE      256
+#define CFG_UART1_TX_BUF_SIZE      32
+#define CFG_UART1_RX_BUF_SIZE      1024
+#define CFG_UART2_TX_BUF_SIZE      32
+#define CFG_UART2_RX_BUF_SIZE      32
 
 #define CFG_UART_BAUDRATE_LOG      921600
 #define CFG_UART_BAUDRATE_CONSOLE  115200

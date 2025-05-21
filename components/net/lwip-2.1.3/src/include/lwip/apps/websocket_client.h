@@ -1,6 +1,11 @@
 #ifndef _WEBSOCKET_CLIENT_H
 #define _WEBSOCKET_CLIENT_H
 
+#include "lwipopts.h"
+#include "lwip/opt.h"
+#include "lwip/err.h"
+#include "lwip/ip_addr.h"
+
 #if LWIP_TCP && LWIP_CALLBACK_API
 #ifdef __cplusplus
 extern "C" {

@@ -20,6 +20,9 @@
 #include "hal/hal_flash.h"
 #include "usr_app.h"
 #include "app_web_server.h"
+#include "smartbot.h"
+#include "audio_buffer.h"
+#include "server.h"
 
 #define PM_DEFAULT_SLEEP_MODE             (ACTIVE)
 #define PM_WIFI_DEFAULT_PS_MODE           (WIFI_NO_POWERSAVE)
@@ -43,6 +46,7 @@ static OS_Thread_t g_temp_cal_thread;
 
 static OS_Thread_t g_usr_app_thread;
 static OS_Timer_t g_net_config_timer;
+static OS_Timer_t g_net_status_timer;
 
 /* declaration */
 static void wifi_init_ap(void);
@@ -65,8 +69,8 @@ wifi_sta_connect_t connect = {
     .ssid    = g_sta_ssid,
     .pwd     = g_sta_pwd,
 #else
-    .ssid    = "1234",
-    .pwd     = "12345678",
+    .ssid    = "TP-LINK_FF5F",
+    .pwd     = "hellohello",
 #endif
     .bssid   = g_sta_bssid,
     .psk_value = NULL,
@@ -124,7 +128,7 @@ static void usr_net_config_button_init(void)
 {
     gpio_init_t_def gpio_init =
     {
-        .pin = GPIO_PIN_9,
+        .pin = GPIO_PIN_10,
     };
 
     hal_gpio_init(GPIOA_BASE, &gpio_init);
@@ -138,7 +142,7 @@ static void usr_net_config_button_check(void *parameter)
 
     LN_UNUSED(parameter);
 
-    if (hal_gpio_pin_read(GPIOA_BASE, GPIO_PIN_9) == 0)
+    if (hal_gpio_pin_read(GPIOA_BASE, GPIO_PIN_10) == 0)
     {
         // LOG(LOG_LVL_INFO, "[user] net config pin pressed %d times\r\n", net_config_gpio_sta);
         net_config_gpio_sta++;
@@ -155,13 +159,39 @@ static void usr_net_config_button_check(void *parameter)
     {
         if (net_config_gpio_sta >= 2 && net_config_gpio_sta <= 10)
         {
-            extern void usr_app_vad_pressed(void);
-            usr_app_vad_pressed();
+            smartbot_external_wakeup();
         }
         net_config_gpio_sta = 0;
     }
 }
 #endif
+
+
+static void usr_net_status_led_init(void)
+{
+    gpio_init_t_def gpio_init;
+    memset(&gpio_init, 0, sizeof(gpio_init));
+
+    gpio_init.dir   = GPIO_OUTPUT;
+    gpio_init.pin   = GPIO_PIN_11;
+    gpio_init.speed = GPIO_HIGH_SPEED;
+    hal_gpio_init(GPIOA_BASE,&gpio_init);
+
+    OS_TimerStart(&g_net_status_timer);
+}
+
+static void usr_net_status(void *parameter)
+{
+    LN_UNUSED(parameter);
+    if (!server_if_is_connected())
+    {
+        hal_gpio_pin_set(GPIOA_BASE, GPIO_PIN_11);
+    }
+    else
+    {
+        hal_gpio_pin_reset(GPIOA_BASE, GPIO_PIN_11);
+    }
+}
 
 static void wifi_scan_complete_cb(void * arg)
 {
@@ -313,12 +343,6 @@ static void wifi_connect_status_dump(void)
         detail.private_err_code[0]);
 }
 
-void wifi_sta_connect_event_cb(void * arg)
-{
-    extern int g_got_ip;
-    g_got_ip = 1;
-}
-
 static void usr_app_task_entry(void *params)
 {
     int ret;
@@ -327,6 +351,7 @@ static void usr_app_task_entry(void *params)
 
     wifi_manager_init();
 
+    usr_net_status_led_init();
 #if WIFI_AP_CONFIG_ENABLE
     usr_net_config_button_init();
     ret = sysparam_sta_conn_cfg_get(&connect);
@@ -335,8 +360,7 @@ static void usr_app_task_entry(void *params)
         LOG(LOG_LVL_ERROR, "[user] sysparam_sta_conn_cfg_get failed, start ap net config\r\n");
         wifi_init_ap();
         ln_tcpip_webserver_start(true);
-        extern int g_ap_start;
-        g_ap_start = 1;
+        smartbot_audio_play_local(SBOT_AUDIO_RES_NETCFG);
     }
     /* 如果本地有保存配网信息，则连接 */
     else
@@ -346,32 +370,18 @@ static void usr_app_task_entry(void *params)
         LOG(LOG_LVL_INFO, "[user] sysparam_sta_conn_cfg_get success, start sta mode\r\n");
         wifi_init_sta();
         is_sta_mode = true;
-        wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_CONNECTED, &wifi_sta_connect_event_cb);
-    }
-
-
-    // while (!netdev_got_ip()) {
-    //     OS_MsDelay(2000);
-
-    //     if (wifi_current_mode_get() == WIFI_MODE_STATION) {
-    //         wifi_connect_status_dump();
-    //     }
-    // }
-
-    // LOG(LOG_LVL_INFO, "[user] Got the IP address.\r\n");
-
-    // if (is_sta_mode)
-    {
-        extern int32_t usr_app_init(uint8_t port, uint32_t baudrate);
-        usr_app_init(1, 115200);
+        wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_CONNECTED, &server_network_connected_callback);
     }
 
     while(1)
     {
-        OS_MsDelay(1000);
+        OS_MsDelay(5000);
         if (wifi_current_mode_get() == WIFI_MODE_STATION) {
             wifi_connect_status_dump();
         }
+
+        LOG(LOG_LVL_INFO, "[APP] OS_GetFreeHeapSize: %d\r\n", OS_GetFreeHeapSize());
+        audio_buffer_debug();
     }
 }
 
@@ -440,14 +450,29 @@ void creat_usr_app_task(void)
     }
 #endif
 
-    if(OS_OK != OS_ThreadCreate(&g_usr_app_thread, "UsrAPP", usr_app_task_entry, NULL, OS_PRIORITY_BELOW_NORMAL, USR_APP_TASK_STACK_SIZE)) {
+    if(OS_OK != OS_TimerCreate(&g_net_status_timer, OS_TIMER_PERIODIC, (OS_TimerCallback_t)usr_net_status, NULL, 1000)) {
         LN_ASSERT(1);
     }
 
+    audio_buffer_init();
+    smartbot_init();
+
+    OS_ThreadCreate(&g_usr_app_thread
+        , "UsrAPP"
+        , usr_app_task_entry
+        , NULL
+        , OS_PRIORITY_BELOW_NORMAL
+        , USR_APP_TASK_STACK_SIZE
+    );
+
 #if  WIFI_TEMP_CALIBRATE
-    if(OS_OK != OS_ThreadCreate(&g_temp_cal_thread, "TempAPP", temp_cal_app_task_entry, NULL, OS_PRIORITY_BELOW_NORMAL, TEMP_APP_TASK_STACK_SIZE)) {
-        LN_ASSERT(1);
-    }
+    OS_ThreadCreate(&g_temp_cal_thread
+        , "TempAPP"
+        , temp_cal_app_task_entry
+        , NULL
+        , OS_PRIORITY_BELOW_NORMAL
+        , TEMP_APP_TASK_STACK_SIZE
+    );
 #endif
 
     /* print sdk version */

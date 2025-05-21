@@ -94,6 +94,7 @@ set(UTILS_SRC
     ${COMP_UTILS_DIR}/system_parameter.c
     ${COMP_UTILS_DIR}/wrap_stdio.c
     ${COMP_UTILS_DIR}/linux_compat/linux_compat_time.c
+    ${COMP_UTILS_DIR}/mempool/mempool.c
 )
 
 include_directories(${COMP_UTILS_DIR})
@@ -103,6 +104,7 @@ include_directories(${COMP_UTILS_DIR}/fifo)
 include_directories(${COMP_UTILS_DIR}/debug)
 include_directories(${COMP_UTILS_DIR}/debug/CmBacktrace)
 include_directories(${COMP_UTILS_DIR}/linux_compat)
+include_directories(${COMP_UTILS_DIR}/mempool)
 list(APPEND MODULE_SRC ${UTILS_SRC})
 
 ###################################  serial  ###################################
@@ -115,6 +117,7 @@ set(MCU_SRC
     ${MCU_LN882X_DIR}/driver_${CHIP_SERIAL}/hal/hal_adc.c
     ${MCU_LN882X_DIR}/driver_${CHIP_SERIAL}/hal/hal_cache.c
     ${MCU_LN882X_DIR}/driver_${CHIP_SERIAL}/hal/hal_common.c
+    ${MCU_LN882X_DIR}/driver_${CHIP_SERIAL}/hal/hal_dma.c
     ${MCU_LN882X_DIR}/driver_${CHIP_SERIAL}/hal/hal_flash.c
     ${MCU_LN882X_DIR}/driver_${CHIP_SERIAL}/hal/hal_qspi.c
     ${MCU_LN882X_DIR}/driver_${CHIP_SERIAL}/hal/hal_uart.c
@@ -133,6 +136,7 @@ set(MCU_SRC
 include_directories(${MCU_LN882X_DIR}/${CHIP_SERIAL})
 include_directories(${MCU_LN882X_DIR}/CMSIS_5.3.0)
 include_directories(${MCU_LN882X_DIR}/driver_${CHIP_SERIAL})
+include_directories(${MCU_LN882X_DIR}/driver_${CHIP_SERIAL}/hal)
 include_directories(${MCU_LN882X_DIR}/driver_${CHIP_SERIAL}/reg)
 list(APPEND MODULE_SRC ${MCU_SRC})
 

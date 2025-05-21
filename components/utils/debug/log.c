@@ -3,6 +3,7 @@
 #include "utils/debug/log.h"
 #include "serial.h"
 
+#include "stdlib.h"
 #include "stddef.h"
 
 #define LOG_PORT_BAUDRATE  CFG_UART_BAUDRATE_LOG
@@ -15,6 +16,13 @@ int log_stdio_write(char *buf, size_t size)
 
     ret = serial_write(&m_LogSerial, (const void *)buf, size);
     return ret;
+}
+
+int fputc(int ch, FILE* f)
+{
+    char c = ch;
+    log_stdio_write(&c, 1);
+    return ch;
 }
 
 #define __is_print(ch) ((unsigned int)((ch) - ' ') < 127u - ' ')

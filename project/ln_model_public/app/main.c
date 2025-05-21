@@ -34,12 +34,6 @@ int main (int argc, char* argv[])
     OS_DefineHeapRegions();
 
     log_init();
-    // if (LN_AT_ERR_NONE != ln_at_init()) {
-    //     LOG(LOG_LVL_ERROR, "ln at init fail.\r\n");
-    //     return -1;
-    // }
-
-    // smartbot_uart_init(1, 115200);
 
     cm_backtrace_init("ln_model_public", "HW_V1.0", "SW_V1.0");
     LOG(LOG_LVL_INFO, "------  ln_model_public  ------\r\n");

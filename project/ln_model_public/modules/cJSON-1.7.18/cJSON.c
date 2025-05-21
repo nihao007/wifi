@@ -160,19 +160,20 @@ typedef struct internal_hooks
     void *(CJSON_CDECL *reallocate)(void *pointer, size_t size);
 } internal_hooks;
 
-#if defined(_MSC_VER)
+#if 1
 /* work around MSVC error C2322: '...' address of dllimport '...' is not static */
+#include "osal/osal.h"
 static void * CJSON_CDECL internal_malloc(size_t size)
 {
-    return malloc(size);
+    return pvPortMalloc(size);
 }
 static void CJSON_CDECL internal_free(void *pointer)
 {
-    free(pointer);
+    vPortFree(pointer);
 }
 static void * CJSON_CDECL internal_realloc(void *pointer, size_t size)
 {
-    return realloc(pointer, size);
+    return pvPortRealloc(pointer, size);
 }
 #else
 #define internal_malloc malloc

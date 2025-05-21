@@ -39,7 +39,7 @@
 
 /* MEM_SIZE: the size of the heap memory. If the application will send
 a lot of data that needs to be copied, this should be set high. */
-#define MEM_SIZE                (5 * 1024)
+#define MEM_SIZE                (8 * 1024)
 
 
 /* MEMP_NUM_PBUF: the number of memp struct pbufs. If the application
@@ -87,11 +87,11 @@ a lot of data that needs to be copied, this should be set high. */
 /* TCP Maximum segment size. */
 #define TCP_MSS                 (NETIF_MTU - 40)  //TCP_MSS = (Ethernet MTU - IP header size - TCP header size)
 /* TCP sender buffer space (bytes). */
-#define TCP_SND_BUF             (7 * TCP_MSS)
+#define TCP_SND_BUF             (10 * TCP_MSS)
 /*  TCP_SND_QUEUELEN: TCP sender buffer space (pbufs). This must be at least as much as (2 * TCP_SND_BUF/TCP_MSS) for things to work. */
-#define TCP_SND_QUEUELEN        (5 * TCP_SND_BUF/TCP_MSS)
+#define TCP_SND_QUEUELEN        (8 * TCP_SND_BUF/TCP_MSS)
 /* TCP receive window. */
-#define TCP_WND                 (3 * TCP_MSS)
+#define TCP_WND                 (16 * TCP_MSS)
 /* Maximum number of retransmissions of data segments. */
 #define TCP_MAXRTX              (12)
 /* Maximum number of retransmissions of SYN segments. */
@@ -170,7 +170,7 @@ a lot of data that needs to be copied, this should be set high. */
 #define INET_DEBUG                  LWIP_DBG_OFF
 #define IP_DEBUG                    LWIP_DBG_OFF
 #define IP_REASS_DEBUG              LWIP_DBG_OFF
-#define RAW_DEBUG                   LWIP_DBG_OFF
+#define RAW_DEBUG                   LWIP_DBG_ON
 #define MEM_DEBUG                   LWIP_DBG_OFF
 #define MEMP_DEBUG                  LWIP_DBG_OFF
 #define SYS_DEBUG                   LWIP_DBG_OFF

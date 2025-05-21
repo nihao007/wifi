@@ -15,7 +15,7 @@
 #include "mbedtls/base64.h"
 #include "cJSON.h"
 
-#include "server.h"
+#include "server_interface.h"
 
 /* cJSON helper macros */
 #define cJSON_IsNumber(object) ((object) != NULL && ((object)->type & 0xFF) == cJSON_Number)
@@ -36,7 +36,7 @@
 #define ACCESS_TOKEN        "test-token"
 #define PROTOCOL_VERSION    "1"
 
-#define TCP_CONNECTION_TIMEOUT 50    // 5秒超时 (50 * 100ms)
+#define TCP_CONNECTION_TIMEOUT 500    // 5秒超时 (500 * 10ms)
 #define HELLO_RESPONSE_TIMEOUT 50    // 5秒超时 (50 * 100ms)
 
 /* 集中管理配置和状态的结构体 */
@@ -61,10 +61,8 @@ static xiaozhi_context_t g_context = {
     .session_id = {0},
     .message_handler = NULL,
     .audio_seq = 0,
-    .hello_message = NULL
+    .hello_message = "{\"type\":\"hello\",\"version\":1,\"transport\":\"websocket\",\"audio_params\":{\"format\":\"opus\",\"sample_rate\":16000,\"channels\":1,\"frame_duration\":40}}"
 };
-
-int g_got_ip;
 
 /* 等待 TCP 连接完全建立 */
 static int wait_for_tcp_connection(void)
@@ -72,7 +70,7 @@ static int wait_for_tcp_connection(void)
     int timeout = TCP_CONNECTION_TIMEOUT;
 
     while (g_context.ws_state.tcp_state != WS_TCP_CONNECTED) {
-        OS_MsDelay(100);
+        OS_MsDelay(10);
         timeout--;
 
         if (timeout <= 0) {
@@ -80,44 +78,9 @@ static int wait_for_tcp_connection(void)
             return 0; // 连接失败
         }
     }
+    LOG(LOG_LVL_INFO, "wait for %d ms for tcp connect\r\n", (TCP_CONNECTION_TIMEOUT-timeout)*10);
 
     return 1; // 连接成功
-}
-
-/* 创建hello消息JSON字符串 */
-static int generate_hello_message(void)
-{
-    cJSON *hello_json = cJSON_CreateObject();
-    if (!hello_json) {
-        LOG(LOG_LVL_ERROR, "[XZ] Failed to create hello JSON\r\n");
-        return -1;
-    }
-
-    // 添加基本字段
-    cJSON_AddStringToObject(hello_json, "type", "hello");
-    cJSON_AddNumberToObject(hello_json, "version", 1);
-    cJSON_AddStringToObject(hello_json, "transport", "websocket");
-
-    // 添加音频参数
-    cJSON *audio_params = cJSON_CreateObject();
-    cJSON_AddStringToObject(audio_params, "format", "opus");
-    cJSON_AddNumberToObject(audio_params, "sample_rate", 16000);
-    cJSON_AddNumberToObject(audio_params, "channels", 1);
-    cJSON_AddNumberToObject(audio_params, "frame_duration", 40);
-    cJSON_AddItemToObject(hello_json, "audio_params", audio_params);
-
-    // 转换为字符串并保存
-    char *hello_str = cJSON_PrintUnformatted(hello_json);
-    int hello_str_len = strlen(hello_str);
-    g_context.hello_message = OS_Malloc(hello_str_len+1);
-    strncpy(g_context.hello_message, hello_str, hello_str_len);
-    g_context.hello_message[hello_str_len] = '\0';
-
-    cJSON_Delete(hello_json);
-    OS_Free(hello_str);
-
-    LOG(LOG_LVL_INFO, "[XZ] hello message: %s\r\n", g_context.hello_message);
-    return 0;
 }
 
 /* 发送Hello消息 */
@@ -360,6 +323,7 @@ static void handle_text_message(const char *buf)
 /* WebSocket消息处理函数 */
 static err_t handle_ws_message(char *buf, size_t len, uint8_t opcode)
 {
+    // LOG(LOG_LVL_INFO, "[XZ] wsock msg: %d\r\n", opcode);
     // 检查是否是服务器关闭连接的消息
     if (opcode == OPCODE_CLOSE) {
         LOG(LOG_LVL_ERROR, "[XZ] Received CLOSE from the websocket server\r\n");
@@ -374,6 +338,7 @@ static err_t handle_ws_message(char *buf, size_t len, uint8_t opcode)
 
     // 根据消息类型处理
     if (opcode == OPCODE_BINARY) {
+        // LOG(LOG_LVL_INFO, "[XZ] Received binary message of length %d\r\n", len);
         handle_binary_message(buf, len);
     } else if (opcode == OPCODE_TEXT) {
         handle_text_message(buf);
@@ -449,7 +414,7 @@ static int send_json_message(const char *type, const char *state, const char *ad
 }
 
 /* 初始化Xiaozhi服务器连接 */
-int server_init(const char *device_id, const char *client_id, server_message_handler handler)
+int server_if_init(const char *device_id, const char *client_id, server_message_handler handler)
 {
     /* 保存设备ID和客户端ID */
     if (device_id) {
@@ -467,22 +432,15 @@ int server_init(const char *device_id, const char *client_id, server_message_han
     /* 保存消息处理回调函数 */
     g_context.message_handler = handler;
 
-    generate_hello_message();
-
-    /* 等待网络连接 */
-    // wait_for_network_connection();
-
     return 0;
 }
 
 /* 连接到Xiaozhi服务器 */
-int server_connect(void)
+int server_if_connect(void)
 {
     err_t err;
 
-    /* 等待网络连接 */
-    // wait_for_network_connection();
-    if (!g_got_ip) return -1;
+    int start_ms  = OS_GetTicks();
 
     /* 初始化WebSocket */
 #ifdef XIAOZHI_OFFICE_SERVER
@@ -538,12 +496,13 @@ int server_connect(void)
         g_context.is_connected = 0;
         return -1;
     }
-
+    int end_ms  = OS_GetTicks();
+    LOG(LOG_LVL_INFO, "[XZ] server connect used %d ms\r\n", end_ms - start_ms);
     return 0;
 }
 
 /* 断开与Xiaozhi服务器的连接 */
-void server_disconnect(void)
+void server_if_disconnect(void)
 {
     if (g_context.is_connected) {
         wsock_close(&g_context.ws_state, WSOCK_RESULT_LOCAL_ABORT, ERR_ABRT);
@@ -553,7 +512,7 @@ void server_disconnect(void)
 }
 
 /* 开始监听 */
-int server_start_listen(server_listen_mode_t mode)
+int server_if_start_listen(server_listen_mode_t mode)
 {
     const char *mode_str;
 
@@ -576,33 +535,33 @@ int server_start_listen(server_listen_mode_t mode)
 }
 
 /* 停止监听 */
-int server_stop_listen(void)
+int server_if_stop_listen(void)
 {
     return send_json_message("listen", "stop", NULL, NULL);
 }
 
 /* 发送唤醒词检测消息 */
-int server_send_wake_word(const char *wake_word)
+int server_if_send_wake_word(const char *wake_word)
 {
     return send_json_message("listen", "detect", "text", wake_word ? wake_word : "");
 }
 
 /* 发送中止消息 */
-int server_send_abort(const char *reason)
+int server_if_send_abort(const char *reason)
 {
     return send_json_message("abort", NULL, "reason", reason);
 }
 
 /* 发送音频数据到Xiaozhi服务器 */
-int server_send_audio(const uint8_t *buf, size_t len)
+int server_if_send_audio(const uint8_t *buf, size_t len)
 {
-    if (!server_is_connected()) {
-        if (server_connect() != 0) {
+    if (!server_if_is_connected()) {
+        if (server_if_connect() != 0) {
             LOG(LOG_LVL_ERROR, "[XZ] Failed to connect to Xiaozhi server\r\n");
             return -1;
         }
         LOG(LOG_LVL_INFO, "[XZ] Start listening\r\n");
-        server_start_listen(SERVER_LISTEN_AUTO);
+        server_if_start_listen(SERVER_LISTEN_AUTO);
     }
 
     if (!g_context.is_connected || g_context.ws_state.tcp_state != WS_TCP_CONNECTED) {
@@ -626,13 +585,13 @@ int server_send_audio(const uint8_t *buf, size_t len)
 }
 
 /* 检查与Xiaozhi服务器的连接状态 */
-int server_is_connected(void)
+int server_if_is_connected(void)
 {
     return g_context.is_connected && (g_context.ws_state.tcp_state == WS_TCP_CONNECTED);
 }
 
 /* 清理Xiaozhi服务器资源 */
-void server_deinit(void)
+void server_if_deinit(void)
 {
     // 断开连接并清理资源
     server_disconnect();

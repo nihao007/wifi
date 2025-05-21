@@ -16,9 +16,7 @@
 # REPLACE_TEXT file old new    - Replace text in file
 
 # Delete files
-DELETE app/protocols/uart_protocol.md
 DELETE app/servers/kuqi
 DELETE app/servers/xiaozhi/xiaozhi_websocket.md
 DELETE app/test
-DELETE app/uart_protocol.py
 DELETE app/usr_app_kuqi_core.c
