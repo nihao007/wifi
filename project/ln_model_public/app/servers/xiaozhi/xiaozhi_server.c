@@ -62,7 +62,7 @@ typedef struct {
     device_state_t state;
 } xiaozhi_context_t;
 
-static xiaozhi_context_t g_xz_ctx = {0};
+xiaozhi_context_t g_xz_ctx = {0};
 #define AES_NONCE_CNT_SIZE  16
 #define AES_KEY_SIZE        16
 #define UDP_RECV_BUF_SIZE   256
@@ -90,6 +90,16 @@ mqtt_client_cfg_t g_mqtt_cfg = {
     .username  = "eyJpcCI6IjExNi4yMzcuMjI4LjEzMCJ9",
     .password  = "V98oD/iz2QFBxmgjAhvhzPUCaZ8+9gclxO3ZwmtY1OQ=",
 };
+
+// //34:cd:b0:b2:49:60 (虾哥 Mini C3 红色)
+// mqtt_client_cfg_t g_mqtt_cfg = {
+//     .hostname  = "mqtt.xiaozhi.me",
+//     .port      = 8883,
+//     .keepalive = 90,
+//     .client_id = "GID_test@@@34_cd_b0_b2_49_60@@@7b94d69a-9808-4c59-9c9b-704333b38aff",
+//     .username  = "eyJpcCI6IjExNi4yMzcuMjI4LjEzMCJ9",
+//     .password  = "H40/lcDh81kWvGphnx8MKwSXKaEf/Y//3sLYYrWA1is=",
+// };
 
 typedef enum {
     SERVER_CONNECTED,
@@ -432,7 +442,7 @@ static int parse_json_tts(const char *json_str)
             _msg_queue_send(SERVER_TTS_START, 0, NULL);
         } else if(strcmp(state->valuestring, "stop") == 0) {
             //TODO:
-            // g_xz_ctx.state = DEV_STATE_STANDBY;
+            g_xz_ctx.state = DEV_STATE_STANDBY;
             _msg_queue_send(SERVER_TTS_STOP, 0, NULL);
         } else if(strcmp(state->valuestring, "sentence_start") == 0) {
             //TODO:
@@ -511,7 +521,7 @@ static int parse_json_llm(const char *json_str)
     emotion = cJSON_GetObjectItem(json, "emotion");
     if (emotion && cJSON_IsString(emotion)) {
         //TODO: LCD display emotion
-        LOG(LOG_LVL_INFO, "[%s-%d] LLM emotion:%s\r\n", __func__, __LINE__, emotion->valuestring);
+        // LOG(LOG_LVL_INFO, "[%s-%d] LLM emotion:%s\r\n", __func__, __LINE__, emotion->valuestring);
     } else {
         goto __exit_err;
     }
@@ -581,11 +591,6 @@ static int parse_mqtt_msg(const char *json_str)
             parse_json_llm(json_str);
         } else if(strcmp(type->valuestring, "goodbye") == 0) {
             //parse_json_goodbye(json_str);
-            g_xz_ctx.IsAudioChannelOpened = false;
-            g_xz_ctx.state = DEV_STATE_IDLE;
-            mbedtls_aes_free(&g_xz_ctx.aes.aes_ctx);
-            audio_udp_deinit(&g_xz_ctx.udp);
-
             _msg_queue_send(SERVER_SESSION_GOODBYE, 0, NULL);
         } else if(strcmp(type->valuestring, "iot") == 0) {
             parse_json_iot(json_str);
@@ -651,6 +656,9 @@ static void audio_udp_init(udp_param_t *udp, hello_rsp_t *hello_rsp)
 
     udp->socket = socket(AF_INET, SOCK_DGRAM, 0);
     setsockopt(udp->socket, SOL_SOCKET, SO_REUSEADDR, &so_reuseaddr, sizeof(so_reuseaddr));
+
+    int flags = fcntl(udp->socket, F_GETFL, 0);
+    fcntl(udp->socket, F_SETFL, flags | O_NONBLOCK);
 
     if(bind(udp->socket, (struct sockaddr*)&udp->_cli, sizeof(struct sockaddr_in)) < 0) {
         LOG(LOG_LVL_ERROR, "Cannot bind the socket with the address!\r\n");
@@ -727,6 +735,7 @@ void server_if_audio_upload_start(void) {
     if (g_xz_ctx.state == DEV_STATE_IDLE)
     {
         _msg_queue_send(SERVER_SESSION_CREATE, 0, NULL);
+
         uint16_t timeout = 1500;
         while (timeout--)  {
             if (server_if_is_audio_channel_opened()) {
@@ -754,12 +763,6 @@ void server_if_audio_upload_start(void) {
 }
 
 void server_if_audio_upload_stop(void) {
-    if (g_xz_ctx.state != DEV_STATE_LISTENING && \
-        g_xz_ctx.state != DEV_STATE_SPEAKING  && \
-        g_xz_ctx.state != DEV_STATE_STANDBY) {
-        return;
-    }
-
     if (g_xz_ctx.state == DEV_STATE_LISTENING) {
         server_if_listen_stop();
         g_xz_ctx.state = DEV_STATE_STANDBY;
@@ -789,8 +792,7 @@ int server_if_is_audio_channel_busy(void) {
 static void server_task_entry(void *params)
 {
     _msg_t ser_msg;
-    uint32_t timeout = 10; //ms
-    socklen_t addr_len = sizeof(struct sockaddr_in);
+    uint32_t timeout = 50; //ms
     xiaozhi_context_t *xz = &g_xz_ctx;
 
     xz->state = DEV_STATE_STARTING;
@@ -819,10 +821,10 @@ static void server_task_entry(void *params)
                     break;
 
                 case SERVER_SESSION_GOODBYE:
-                    // xz->IsAudioChannelOpened = false;
-                    // xz->state = DEV_STATE_IDLE;
-                    // mbedtls_aes_free(&xz->aes.aes_ctx);
-                    // audio_udp_deinit(&xz->udp);
+                    xz->IsAudioChannelOpened = false;
+                    xz->state = DEV_STATE_IDLE;
+                    mbedtls_aes_free(&xz->aes.aes_ctx);
+                    audio_udp_deinit(&xz->udp);
                     break;
 
                 case SERVER_SESSION_CREATE:
@@ -849,26 +851,46 @@ static void server_task_entry(void *params)
                 default:
                     break;
             }
-        } else {
-            if (server_if_is_audio_channel_opened()) {
-                int rcv_size = recvfrom(xz->udp.socket, xz->udp.recv_buf, UDP_RECV_BUF_SIZE, 0, (struct sockaddr*)&xz->udp._from, &addr_len);
-                if(rcv_size > 0) {
-                    LOG(LOG_LVL_INFO, "udp recv %d bytes.\r\n", rcv_size);
-                    static uint8_t temp_out[UDP_RECV_BUF_SIZE];
-                    memset(temp_out, 0, sizeof(temp_out));
-                    opus_packet_decrypt(&xz->aes, &xz->audio, xz->udp.recv_buf, rcv_size, temp_out);
-                    audio_buffer_enqueue(temp_out, (rcv_size - 16));
-                    smartbot_audio_play_stream();
-                }
+        }
+    }
+}
+
+
+static void udp_rx_task_entry(void *params)
+{
+    xiaozhi_context_t *xz = &g_xz_ctx;
+    socklen_t addr_len = sizeof(struct sockaddr_in);
+
+    while(1)
+    {
+        if (server_if_is_audio_channel_opened() && (xz->udp.socket != -1)) {
+
+            int rcv_size = recvfrom(xz->udp.socket, xz->udp.recv_buf, UDP_RECV_BUF_SIZE, 0, (struct sockaddr*)&xz->udp._from, &addr_len);
+            if(rcv_size > 0) {
+                LOG(LOG_LVL_INFO, "udp recv %d bytes.\r\n", rcv_size);
+                static uint8_t temp_out[UDP_RECV_BUF_SIZE];
+                memset(temp_out, 0, sizeof(temp_out));
+                opus_packet_decrypt(&xz->aes, &xz->audio, xz->udp.recv_buf, rcv_size, temp_out);
+                audio_buffer_enqueue(temp_out, (rcv_size - 16));
+                smartbot_audio_play_stream();
+            } else {
+                OS_MsDelay(20);
+                //LOG(LOG_LVL_INFO, "udp recv error.\r\n");
             }
         }
+
+        OS_MsDelay(10);
     }
 }
 
 void server_if_task_create(void) {
     static OS_Thread_t g_ser_task_thread;
     #define SER_TASK_STACK_SIZE    (2048)
-    OS_ThreadCreate(&g_ser_task_thread, "XZ_Ser", server_task_entry, NULL, OS_PRIORITY_NORMAL, SER_TASK_STACK_SIZE);
+    static OS_Thread_t g_udp_rx_task_thread;
+    #define UDP_RX_TASK_STACK_SIZE (2048)
+
+    OS_ThreadCreate(&g_ser_task_thread, "XZ_Ser", server_task_entry, NULL, OS_PRIORITY_ABOVE_NORMAL, SER_TASK_STACK_SIZE);
+    OS_ThreadCreate(&g_udp_rx_task_thread, "XZ_UDP_RX", udp_rx_task_entry, NULL, OS_PRIORITY_NORMAL, UDP_RX_TASK_STACK_SIZE);
 }
 
 void server_if_register_callback(on_server_state_changed_t cb)
