@@ -654,6 +654,7 @@ static void smartbot_rsp_task_entry(void *arg)
 
                 smartbot_protocol_send_payload((uint8_t *)&cfm_data, sizeof(cfm_data));
                 smartbot_send_event(SBOT_EVENT_KWS_WAKEUP);
+                server_if_connect();
                 break;
             }
 

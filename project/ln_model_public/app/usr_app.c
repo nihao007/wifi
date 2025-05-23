@@ -27,7 +27,7 @@
 #define PM_DEFAULT_SLEEP_MODE             (ACTIVE)
 #define PM_WIFI_DEFAULT_PS_MODE           (WIFI_NO_POWERSAVE)
 #define WIFI_TEMP_CALIBRATE               (1)
-#define WIFI_AP_CONFIG_ENABLE             0//(1)
+#define WIFI_AP_CONFIG_ENABLE             (1)
 
 #if WIFI_AP_CONFIG_ENABLE
     #define CONFIG_AP_CONFIG_PORT         (GPIOA_BASE)

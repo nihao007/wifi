@@ -734,17 +734,9 @@ void server_if_audio_upload_start(void) {
 
     if (g_xz_ctx.state == DEV_STATE_IDLE)
     {
-        _msg_queue_send(SERVER_SESSION_CREATE, 0, NULL);
-
-        uint16_t timeout = 1500;
-        while (timeout--)  {
-            if (server_if_is_audio_channel_opened()) {
-                LOG(LOG_LVL_INFO, "g_xz_ctx.state == DEV_STATE_IDLE\r\n");
-                server_if_listen_start(SERVER_LISTEN_AUTO);
-                g_xz_ctx.state = DEV_STATE_LISTENING;
-                break;
-            }
-            OS_MsDelay(5);
+        if (server_if_connect()) {
+            LOG(LOG_LVL_INFO, "Recreate session failed!\r\n");
+            return -1;
         }
     }
     else if (g_xz_ctx.state == DEV_STATE_STANDBY) {
@@ -774,8 +766,8 @@ int server_if_audio_upload_mid(const uint8_t *data, uint16_t len) {
         return -1;
     }
 
-    if (!server_if_is_audio_channel_opened()) {
-        LOG(LOG_LVL_INFO, "Audio channel is not opened!\r\n");
+    if (server_if_connect()) {
+        LOG(LOG_LVL_INFO, "Recreate session failed!\r\n");
         return -1;
     }
 
@@ -787,6 +779,26 @@ int server_if_audio_upload_mid(const uint8_t *data, uint16_t len) {
 
 int server_if_is_audio_channel_busy(void) {
     return g_xz_ctx.IsAudioChannelBusy;
+}
+
+int server_if_connect(void)
+{
+    if (server_if_is_audio_channel_opened()) return 0;
+
+    _msg_queue_send(SERVER_SESSION_CREATE, 0, NULL);
+
+    uint16_t timeout = 1500;
+    while (timeout--)  {
+        if (server_if_is_audio_channel_opened()) {
+            LOG(LOG_LVL_INFO, "g_xz_ctx.state == DEV_STATE_IDLE\r\n");
+            server_if_listen_start(SERVER_LISTEN_AUTO);
+            g_xz_ctx.state = DEV_STATE_LISTENING;
+            return 0;
+        }
+        OS_MsDelay(5);
+    }
+
+    return -1;
 }
 
 static void server_task_entry(void *params)

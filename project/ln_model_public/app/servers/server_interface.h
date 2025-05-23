@@ -44,6 +44,7 @@ int  server_if_send_abort(const char *reason);
 // Client->Server audio upload
 int  server_if_is_audio_channel_opened(void);
 int  server_if_is_audio_channel_busy(void);
+int server_if_connect(void);
 void server_if_audio_upload_start(void);
 void server_if_audio_upload_stop(void);
 int  server_if_audio_upload_mid(const uint8_t *data, uint16_t len);
