@@ -57,11 +57,13 @@ else()
 set(PROJ_ALL_SRC
     app/main.c
     app/usr_app.c
+    app/usr_ble_app.c
     app/smartbot/smartbot_protocol.c
     app/smartbot/smartbot.c
     app/servers/xiaozhi/xiaozhi_server.c
-    app/network/app_web_server.c
-    app/network/app_ap_dns.c
+    # app/network/app_web_server.c
+    # app/network/app_ap_dns.c
+    app/network/net_config.c
     app/audio/audio_res_batlow.c
     app/audio/audio_res_connected.c
     app/audio/audio_res_netcfg.c
@@ -89,6 +91,7 @@ target_link_libraries(${pro_executable_target}
     ln::dhcpd
     lwip
     ${CHIP_SERIAL}_wifi
+    ${CHIP_SERIAL}_ble_full_stack
     -lc -lm -lnosys
 
     PRIVATE

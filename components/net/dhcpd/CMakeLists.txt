@@ -9,3 +9,5 @@ target_include_directories(${dhcpd_static_target}
     PUBLIC
     ${DHCPD_DIR}
 )
+
+target_compile_options(${dhcpd_static_target} PRIVATE -w)

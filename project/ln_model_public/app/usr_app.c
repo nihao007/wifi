@@ -7,9 +7,6 @@
 #include "lwip/tcpip.h"
 #include "drv_adc_measure.h"
 #include "utils/debug/ln_assert.h"
-#include "utils/system_parameter.h"
-#include "utils/sysparam_factory_setting.h"
-#include "utils/ln_psk_calc.h"
 #include "utils/power_mgmt/ln_pm.h"
 #include "hal/hal_adc.h"
 #include "hal/hal_gpio.h"
@@ -19,6 +16,8 @@
 #include "ln882h.h"
 #include "hal/hal_flash.h"
 #include "usr_app.h"
+#include "usr_ble_app.h"
+#include "net_config.h"
 
 #include "servers/server_interface.h"
 #include "smartbot/smartbot.h"
@@ -27,19 +26,13 @@
 #define PM_DEFAULT_SLEEP_MODE             (ACTIVE)
 #define PM_WIFI_DEFAULT_PS_MODE           (WIFI_NO_POWERSAVE)
 #define WIFI_TEMP_CALIBRATE               (1)
-#define WIFI_AP_CONFIG_ENABLE             (1)
-
-#if WIFI_AP_CONFIG_ENABLE
-    #define CONFIG_AP_CONFIG_PORT         (GPIOA_BASE)
-    #define CONFIG_AP_CONFIG_PIN          (GPIO_PIN_10)
-#endif
 
 #define CONFIG_NET_STATUS_PORT            (GPIOA_BASE)
 #define CONFIG_NET_STATUS_PIN             (GPIO_PIN_11)
 
 #define WIFI_USER_USE_WPA3                (1) /* 0: Not use; 1: Use */
 
-#define USR_APP_TASK_STACK_SIZE           (4*1024) //Byte
+#define USR_APP_TASK_STACK_SIZE           (2*1024) //Byte
 
 
 #if WIFI_TEMP_CALIBRATE
@@ -48,55 +41,14 @@ static OS_Thread_t g_temp_cal_thread;
 #endif
 
 static OS_Thread_t g_usr_app_thread;
-static OS_Timer_t g_net_config_timer;
 static OS_Timer_t g_net_status_timer;
 
 /* declaration */
-static void wifi_init_ap(void);
 static void wifi_init_sta(void);
 static void usr_app_task_entry(void *params);
 static void temp_cal_app_task_entry(void *params);
 
-static uint8_t mac_addr[6]        = {0x00, 0x50, 0xC2, 0x5E, 0x88, 0x99};
-static uint8_t psk_value[40]      = {0x0};
-
-#define DEFAULT_SSID_PREFIX   "LN_WiFi-"
-char g_sta_ssid[SSID_MAX_LEN]    = {0};
-char g_sta_pwd[PASSWORD_MAX_LEN] = {0};
-uint8_t g_sta_bssid[BSSID_LEN]   = {0};
-char g_softap_ssid[SSID_MAX_LEN]    = DEFAULT_SSID_PREFIX;
-char g_softap_pwd[PASSWORD_MAX_LEN] = "12345678";
-
-wifi_sta_connect_t connect = {
-#if WIFI_AP_CONFIG_ENABLE
-    .ssid    = g_sta_ssid,
-    .pwd     = g_sta_pwd,
-#else
-    .ssid    = "TP-LINK_FF5F",
-    .pwd     = "hellohello",
-#endif
-    .bssid   = g_sta_bssid,
-    .psk_value = NULL,
-};
-
-wifi_scan_cfg_t scan_cfg = {
-        .channel   = 0,
-        .scan_type = WIFI_SCAN_TYPE_ACTIVE,
-        .scan_time = 20,
-};
-
-wifi_softap_cfg_t ap_cfg = {
-    .ssid            = g_softap_ssid,
-    .pwd             = g_softap_pwd,
-    .bssid           = mac_addr,
-    .ext_cfg = {
-        .channel         = 6,
-        .authmode        = WIFI_AUTH_WPA2_PSK,//WIFI_AUTH_OPEN,
-        .ssid_hidden     = 0,
-        .beacon_interval = 100,
-        .psk_value = NULL,
-    }
-};
+static uint8_t g_mac_addr[6] = {0x00, 0x50, 0xC2, 0x5E, 0x88, 0x99};
 
 static uint32_t djb_hash_hexdata(const char *input, uint32_t len)
 {
@@ -126,48 +78,16 @@ static void chip_uuid_generate_mac(uint8_t mac[6])
     mac[5] = (uint8_t)((hash >> 24) & 0xFF);
 }
 
-#if WIFI_AP_CONFIG_ENABLE
-static void usr_net_config_button_init(void)
+uint8_t *get_mac_addr(void)
 {
-    gpio_init_t_def gpio_init =
-    {
-        .pin = CONFIG_AP_CONFIG_PIN,
-    };
-
-    hal_gpio_init(CONFIG_AP_CONFIG_PORT, &gpio_init);
-
-    OS_TimerStart(&g_net_config_timer);
+    static uint8_t is_generated = 0;
+    if (is_generated == 0) {
+        is_generated = 1;
+        chip_uuid_generate_mac(g_mac_addr);
+    }
+    return g_mac_addr;
 }
 
-static void usr_net_config_button_check(void *parameter)
-{
-    static int net_config_gpio_sta = 0;
-
-    LN_UNUSED(parameter);
-
-    if (hal_gpio_pin_read(CONFIG_AP_CONFIG_PORT, CONFIG_AP_CONFIG_PIN) == 0)
-    {
-        // LOG(LOG_LVL_INFO, "[user] net config pin pressed %d times\r\n", net_config_gpio_sta);
-        net_config_gpio_sta++;
-        if (net_config_gpio_sta >= 50)
-        {
-            wifi_sta_connect_t conn_cfg = { .ssid = "_NoSSID", };
-            sysparam_sta_conn_cfg_update(&conn_cfg);
-            LOG(LOG_LVL_INFO, "[user] net config start, system reboot...\r\n");
-            __NVIC_SystemReset();
-            while(1);
-        }
-    }
-    else
-    {
-        if (net_config_gpio_sta >= 2 && net_config_gpio_sta <= 10)
-        {
-            smartbot_external_wakeup();
-        }
-        net_config_gpio_sta = 0;
-    }
-}
-#endif
 
 
 static void usr_net_status_led_init(void)
@@ -215,9 +135,9 @@ static void wifi_scan_complete_cb(void * arg)
         uint8_t * mac = (uint8_t*)pnode->info.bssid;
         ap_info_t *ap_info = &pnode->info;
 
-        LOG(LOG_LVL_INFO, "\tCH=%2d,RSSI= %3d,", ap_info->channel, ap_info->rssi);
-        LOG(LOG_LVL_INFO, "BSSID:[%02X:%02X:%02X:%02X:%02X:%02X],SSID:\"%s\"\r\n", \
-                           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], ap_info->ssid);
+//        LOG(LOG_LVL_INFO, "\tCH=%2d,RSSI= %3d,", ap_info->channel, ap_info->rssi);
+//        LOG(LOG_LVL_INFO, "BSSID:[%02X:%02X:%02X:%02X:%02X:%02X],SSID:\"%s\"\r\n", \
+//                           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], ap_info->ssid);
     }
 
     wifi_manager_ap_list_update_enable(LN_TRUE);
@@ -229,17 +149,17 @@ static void wifi_init_sta(void)
     sta_ps_mode_t ps_mode = PM_WIFI_DEFAULT_PS_MODE;
 
     //1. generate mac
-    //ln_generate_random_mac(mac_addr);
-    chip_uuid_generate_mac(mac_addr);
-    sysparam_sta_mac_update((const uint8_t *)mac_addr);
+    uint8_t *mac_addr = get_mac_addr();
 
     //2. net device(lwip)
     netdev_set_mac_addr(NETIF_IDX_STA, mac_addr);
     netdev_set_active(NETIF_IDX_STA);
-    sysparam_sta_mac_update((const uint8_t *)mac_addr);
+    netdev_get_ip_cb_set(netdev_get_ip_callback);
 
     //3. wifi start
     wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_SCAN_COMPLETE, &wifi_scan_complete_cb);
+    wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_CONNECTED, &wifi_connected_callback);
+    wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_DISCONNECTED, &wifi_disconnected_callback);
 //    wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_CONNECT_FAILED, &wifi_connect_failed_cb);
 #if (WIFI_USER_USE_WPA3 == 1)
     extern void ln_wpa_sae_enable(void);
@@ -248,103 +168,28 @@ static void wifi_init_sta(void)
     if(WIFI_ERR_NONE != wifi_sta_start(mac_addr, ps_mode)){
         LOG(LOG_LVL_ERROR, "[%s]wifi sta start filed!!!\r\n", __func__);
     }
-
-    connect.psk_value = NULL;
-    if (strlen(connect.pwd) != 0) {
-        if (0 == ln_psk_calc(connect.ssid, connect.pwd, psk_value, sizeof (psk_value))) {
-            connect.psk_value = psk_value;
-            hexdump(LOG_LVL_INFO, "psk value ", psk_value, sizeof(psk_value));
-        }
-    }
-
-    //wifi_sta_connect(&connect, &scan_cfg);
-    wifi_sta_connect_v2(&connect, &scan_cfg, 30);
+    
+    wifi_scan_cfg_t scan_cfg = {
+        .channel   = 0,
+        .scan_type = WIFI_SCAN_TYPE_ACTIVE,
+        .scan_time = 20,
+    };
+    wifi_sta_scan(&scan_cfg);
 }
 
-static void ap_startup_cb(void * arg)
-{
-    netdev_set_state(NETIF_IDX_AP, NETDEV_UP);
-}
 
-static void wifi_init_ap(void)
-{
-    tcpip_ip_info_t  ip_info;
-    server_config_t  server_config;
-
-    ip_info.ip.addr      = ipaddr_addr((const char *)"192.168.4.1");
-    ip_info.gw.addr      = ipaddr_addr((const char *)"192.168.4.1");
-    ip_info.netmask.addr = ipaddr_addr((const char *)"255.255.255.0");
-
-    server_config.server.addr   = ip_info.ip.addr;
-    server_config.port          = 67;
-    server_config.lease         = 2880;
-    server_config.renew         = 2880;
-    server_config.ip_start.addr = ipaddr_addr((const char *)"192.168.4.100");
-    server_config.ip_end.addr   = ipaddr_addr((const char *)"192.168.4.150");
-    server_config.client_max    = 3;
-    dhcpd_curr_config_set(&server_config);
-
-    //1. generate mac
-    //ln_generate_random_mac(mac_addr);
-    chip_uuid_generate_mac(mac_addr);
-    sysparam_softap_mac_update((const uint8_t *)mac_addr);
-
-    //2. net device(lwip).
-    netdev_set_mac_addr(NETIF_IDX_AP, mac_addr);
-    netdev_set_ip_info(NETIF_IDX_AP, &ip_info);
-    netdev_set_active(NETIF_IDX_AP);
-    wifi_manager_reg_event_callback(WIFI_MGR_EVENT_SOFTAP_STARTUP, &ap_startup_cb);
-
-    snprintf(&g_softap_ssid[strlen(DEFAULT_SSID_PREFIX)], 5, "%02X%02X", mac_addr[4],mac_addr[5]);
-    ap_cfg.ext_cfg.psk_value = NULL;
-    if ((strlen(ap_cfg.pwd) != 0) &&
-        (ap_cfg.ext_cfg.authmode != WIFI_AUTH_OPEN) &&
-        (ap_cfg.ext_cfg.authmode != WIFI_AUTH_WEP)) {
-        memset(psk_value, 0, sizeof(psk_value));
-        if (0 == ln_psk_calc(ap_cfg.ssid, ap_cfg.pwd, psk_value, sizeof (psk_value))) {
-            ap_cfg.ext_cfg.psk_value = psk_value;
-            hexdump(LOG_LVL_INFO, "psk value ", psk_value, sizeof(psk_value));
-        }
-    }
-
-    //3. wifi softAP start
-    LOG(LOG_LVL_INFO, "softAP ssid:%s,pwd:%s\r\n", g_softap_ssid, g_softap_pwd);
-    if(WIFI_ERR_NONE !=  wifi_softap_start(&ap_cfg)){
-        LOG(LOG_LVL_ERROR, "[%s, %d]wifi_start() fail.\r\n", __func__, __LINE__);
-    }
-}
 
 static void usr_app_task_entry(void *params)
 {
-    int ret;
     LN_UNUSED(params);
-
     wifi_manager_init();
-
+    wifi_init_sta();
+    netconfig_manager();
     usr_net_status_led_init();
-#if WIFI_AP_CONFIG_ENABLE
-    usr_net_config_button_init();
-    ret = sysparam_sta_conn_cfg_get(&connect);
-    /* 如果本地没有保存配网信息，则开启ap配网 */
-    if (ret != SYSPARAM_ERR_NONE || !strcmp(connect.ssid, "_NoSSID")) {
-        LOG(LOG_LVL_ERROR, "[user] sysparam_sta_conn_cfg_get failed, start ap net config\r\n");
-        wifi_init_ap();
-        ln_tcpip_webserver_start(true);
-        smartbot_audio_play_local(SBOT_AUDIO_RES_NETCFG);
-    }
-    /* 如果本地有保存配网信息，则连接 */
-    else
-#endif
-    {
-        LOG(LOG_LVL_INFO, "[user] connect_cfg.ssid: %s\r\n", connect.ssid);
-        LOG(LOG_LVL_INFO, "[user] sysparam_sta_conn_cfg_get success, start sta mode\r\n");
-        wifi_init_sta();
-    }
 
     while(1)
     {
         OS_MsDelay(5000);
-
         LOG(LOG_LVL_INFO, "[APP] OS_GetFreeHeapSize: %d\r\n", OS_GetFreeHeapSize());
         audio_buffer_debug();
     }
@@ -379,8 +224,8 @@ static void temp_cal_app_task_entry(void *params)
 
         cnt++;
         if ((cnt % 10) == 0) {
-            LOG(LOG_LVL_INFO, "adc raw: %4d, temp_IC: %4d\r\n", curr_adc, (int16_t)(25 + (curr_adc - 770) / 2.54f));
-            LOG(LOG_LVL_INFO, "Total:%d; Free:%ld;\r\n", OS_HeapSizeGet(), OS_GetFreeHeapSize());
+//            LOG(LOG_LVL_INFO, "adc raw: %4d, temp_IC: %4d\r\n", curr_adc, (int16_t)(25 + (curr_adc - 770) / 2.54f));
+//            LOG(LOG_LVL_INFO, "Total:%d; Free:%ld;\r\n", OS_HeapSizeGet(), OS_GetFreeHeapSize());
         }
     }
 }
@@ -394,12 +239,6 @@ void creat_usr_app_task(void)
                                             CLK_G_UART1 | CLK_G_UART2 | CLK_G_WDT | CLK_G_TIM1 | CLK_G_TIM2 | CLK_G_MAC | CLK_G_DMA | CLK_G_RF | CLK_G_ADV_TIMER| CLK_G_TRNG);
     }
 
-#if WIFI_AP_CONFIG_ENABLE
-    if(OS_OK != OS_TimerCreate(&g_net_config_timer, OS_TIMER_PERIODIC, (OS_TimerCallback_t)usr_net_config_button_check, NULL, 100)) {
-        LN_ASSERT(1);
-    }
-#endif
-
     if(OS_OK != OS_TimerCreate(&g_net_status_timer, OS_TIMER_PERIODIC, (OS_TimerCallback_t)usr_net_status, NULL, 1000)) {
         LN_ASSERT(1);
     }
@@ -412,7 +251,7 @@ void creat_usr_app_task(void)
         , "UsrAPP"
         , usr_app_task_entry
         , NULL
-        , OS_PRIORITY_BELOW_NORMAL
+        , OS_PRIORITY_LOW
         , USR_APP_TASK_STACK_SIZE
     );
 
@@ -425,6 +264,7 @@ void creat_usr_app_task(void)
         , TEMP_APP_TASK_STACK_SIZE
     );
 #endif
+    //TODO: watchdog enable
 
     /* print sdk version */
     {

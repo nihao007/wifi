@@ -15,6 +15,7 @@
 
 #include "mqtt_client.h"
 #include "cJSON.h"
+#include "net_config.h"
 
 typedef struct {
     char     session_id[10];
@@ -622,6 +623,7 @@ void mqtt_incoming_pub_callback(char* topic, uint16_t topic_len, char* message, 
 }
 
 static void mqtt_connected_callback(void) {
+    netconfig_send_successful();
     _msg_queue_send(SERVER_CONNECTED, 0, NULL);
 }
 
