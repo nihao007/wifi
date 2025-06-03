@@ -56,7 +56,7 @@ static inline int smartbot_proto_validate(sbot_frame_t * frame)
     if (chksum_calc != chksum_recv)
     {
         LOG(LOG_LVL_ERROR, "[SBOT] SmartBot checksum failed [%02X:%02X], drop the frame\r\n", chksum_recv, chksum_calc);
-        for (int i = 0; i < SMARTBOT_FRAME_SIZE(frame->length) + sizeof(sbot_chksum_t); ++i)
+        for (unsigned int i = 0; i < SMARTBOT_FRAME_SIZE(frame->length) + sizeof(sbot_chksum_t); ++i)
         {
             LOG(LOG_LVL_ERROR, "%02X ", ((uint8_t *)frame)[i]);
         }
@@ -182,11 +182,11 @@ static void smartbot_proto_process(void)
 
 static void smartbot_proto_rx_task_entry(void *arg)
 {
+    (void)(arg);
+
     OS_Status status;
     sbot_serial_blob_t blob;
-    uint8_t *frame;
     int wrsize;
-    int ret;
 
     ringbuffer_init(&rfifo_serial_rx, fifo_serial_buf, sizeof(fifo_serial_buf));
     uart_aysnc_init(serial_rx_callback);
@@ -213,6 +213,8 @@ static void smartbot_proto_rx_task_entry(void *arg)
 
 static void smartbot_proto_tx_task_entry(void *arg)
 {
+    (void)(arg);
+
     OS_Status status;
 
     while (1)
@@ -315,7 +317,7 @@ uint8_t smartbot_protocol_calc_checksum(sbot_frame_t *frame)
 
     data = (uint8_t *)frame;
 
-    for (int i = 0; i < SMARTBOT_FRAME_SIZE(frame->length); ++i)
+    for (unsigned int i = 0; i < SMARTBOT_FRAME_SIZE(frame->length); ++i)
     {
         checksum += data[i];
     }

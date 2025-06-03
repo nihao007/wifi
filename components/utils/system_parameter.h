@@ -14,6 +14,10 @@ typedef enum {
     SYSPARAM_ERR_RESET_ALL     = 4,
 } sysparam_err_t;
 
+int sysparam_store(const char *key, const void *value, size_t value_len);
+int sysparam_load(const char *key, void *value_buf, size_t value_buf_size);
+int sysparam_has_stored(const char *key);
+
 int sysparam_integrity_check_all(void);
 int sysparam_factory_reset_all(void);
 

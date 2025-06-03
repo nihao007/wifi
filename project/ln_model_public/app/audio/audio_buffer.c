@@ -201,7 +201,7 @@ int audio_buffer_debug(void)
 {
     if (_is_initialized)
     {
-        LOG(LOG_LVL_INFO, "[ABUF] Audio buffer free: %d total: %d\r\n", _audio_pool->block_free_count, _audio_pool->block_total_count);
+        LOG(LOG_LVL_INFO, "[ABUF] Audio buffer free: %ld total: %ld\r\n", _audio_pool->block_free_count, _audio_pool->block_total_count);
     }
     return 0;
 }

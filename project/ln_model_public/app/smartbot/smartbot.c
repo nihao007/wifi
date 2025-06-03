@@ -4,6 +4,7 @@
 #include "utils/debug/ln_assert.h"
 #include "serial_async.h"
 #include "smartbot_protocol.h"
+#include "smartbot_modes.h"
 #include "smartbot.h"
 #include "audio_buffer.h"
 #include "audio_def.h"
@@ -25,25 +26,18 @@ typedef enum smartbot_command
 }
 sbot_cmd_t;
 
-typedef enum smartbot_offline_sub_command
-{
-    SBOT_OFFLINE_SUBCMD_MIC         = 0x01,
-    SBOT_OFFLINE_SUBCMD_WAKEUP      = 0x03,
-    SBOT_OFFLINE_SUBCMD_VAD         = 0x04,
-    SBOT_OFFLINE_SUBCMD_WAKE_NOTIFY = 0x05,
-    SBOT_OFFLINE_SUBCMD_RESET_TMO   = 0x06,
-    SBOT_OFFLINE_SUBCMD_SET_KWS_TMO = 0x07,
-}
-sbot_offline_subcmd_t;
-
 typedef enum smartbot_event
 {
-    SBOT_EVENT_SLAVE_RESTART        = 0x01,
-    SBOT_EVENT_KWS_WAKEUP           = 0x02,
-    SBOT_EVENT_EXTERNAL_WAKEUP      = 0x03,
-    SBOT_EVENT_AUDIO_PLAY_STREAM    = 0x04,
-    SBOT_EVENT_AUDIO_PLAY_LOCAL     = 0x05,
-    SBOT_EVENT_AUDIO_PLAY_STOP      = 0x06,
+    SBOT_EVENT_FRAME_RX             = 0x01,
+    SBOT_EVENT_SLAVE_RESTART,
+    SBOT_EVENT_KWS_WAKEUP,
+    SBOT_EVENT_EXTERNAL_WAKEUP,
+    SBOT_EVENT_EXTERNAL_SHUTDOWN,
+    SBOT_EVENT_AUDIO_PLAY_STREAM,
+    SBOT_EVENT_AUDIO_PLAY_LOCAL,
+    SBOT_EVENT_AUDIO_PLAY_STOP,
+    SBOT_EVENT_SET_MODE,
+    SBOT_EVENT_MIC_DATA_STOP,
 }
 sbot_event_t;
 
@@ -53,6 +47,13 @@ typedef struct smartbot_message
     uint16_t size;
 }
 sbot_msg_t;
+
+typedef struct smartbot_rsp_message
+{
+    sbot_event_t event;
+    sbot_frame_t *frame;
+}
+sbot_rsp_msg_t;
 
 typedef struct smartbot_audio
 {
@@ -65,7 +66,7 @@ typedef struct smartbot_audio
 sbot_audio_t;
 
 static OS_Thread_t task_sbot_req, task_sbot_rsp;
-static OS_Queue_t  q_event, q_frame_rx, q_frame_ack;
+static OS_Queue_t  q_event, q_resp, q_frame_ack;
 static OS_Timer_t  t_player;
 static sbot_audio_t sbot_audio;
 static audio_res_t *sbot_audio_res_table[] = SBOT_AUDIO_RES_TABLE;
@@ -82,12 +83,14 @@ static inline int smartbot_recv_event(sbot_event_t *event, OS_Time_t timeout)
 
 static void smartbot_audio_play_timeout(void *arg)
 {
+    (void)arg;
     smartbot_send_event(SBOT_EVENT_AUDIO_PLAY_STOP);
 }
 
 static void smartbot_frame_rx_callback(sbot_frame_t *frame)
 {
-    if (OS_OK != OS_QueueSend(&q_frame_rx, (const void *)&frame, 0))
+    sbot_rsp_msg_t msg = {.event = SBOT_EVENT_FRAME_RX, .frame = frame, };
+    if (OS_OK != OS_QueueSend(&q_resp, (const void *)&msg, 0))
     {
         LOG(LOG_LVL_ERROR, "[SBOT] SmartBot serial frame post failed\r\n");
     }
@@ -149,7 +152,7 @@ static int smartbot_get_version(void)
         uint8_t flowctrl_act_level;
         uint8_t version[10];
     }
-    __PACKED__ *rsp_data = (struct smartbot_mic_config_resp *)(rsp->data);
+    __PACKED__ *rsp_data = (struct smartbot_version_query_resp *)(rsp->data);
 
     LOG(LOG_LVL_INFO, "[SBOT] subcmd: %02X query_type: %d version: %s\r\n", rsp_data->cmd, rsp_data->query_type, rsp_data->version);
 
@@ -183,7 +186,7 @@ static int smartbot_set_mic(void)
         uint32_t    sample_rate;
         uint8_t     bit;
         uint8_t     channels;
-        uint8_t     volume;
+        uint8_t     dB; /* 0-32dB */
         uint8_t     format;
         uint32_t    max_recv_len;
     }
@@ -193,7 +196,7 @@ static int smartbot_set_mic(void)
         .sample_rate    = smartbot_le2be_u32(16000),
         .bit            = 16,
         .channels       = 1,
-        .volume         = 80,
+        .dB             = 26,
         .format         = 2,
         .max_recv_len   = smartbot_le2be_u32(1024),
     };
@@ -262,7 +265,7 @@ static int smartbot_set_spk(void)
     return ret;
 }
 
-static int smartbot_set_offline_config(sbot_offline_subcmd_t subcmd, uint8_t on)
+int smartbot_set_offline_config(sbot_offline_subcmd_t subcmd, uint8_t on)
 {
     sbot_frame_t *rsp = NULL;
     int ret = 0;
@@ -307,7 +310,7 @@ static int smartbot_set_spk_data(uint8_t pkt_indi, uint8_t *data, uint16_t size)
 {
     sbot_frame_t *rsp = NULL;
     int ret = 0;
-    static int pkt_cnt = 0;
+    static uint32_t pkt_cnt = 0;
     struct smartbot_spk_data
     {
         uint8_t     cmd;
@@ -326,9 +329,11 @@ static int smartbot_set_spk_data(uint8_t pkt_indi, uint8_t *data, uint16_t size)
         return -1;
     }
 
+    pkt_cnt = (pkt_indi == SBOT_PKT_INDI_START) ? 0 : pkt_cnt;
+
     req_data->cmd = SBOT_CMD_SET_SPK_DATA;
     req_data->indicator = pkt_indi;
-    req_data->pkt_cnt = (pkt_indi == SBOT_PKT_INDI_START) ? 0 : smartbot_le2be_u32(pkt_cnt);
+    req_data->pkt_cnt = smartbot_le2be_u32(pkt_cnt);
 
     if (size)
     {
@@ -389,6 +394,14 @@ int smartbot_audio_play_local(sbot_audio_res_t res)
     return 0;
 }
 
+static int smartbot_audio_play_shutdown(void)
+{
+    sbot_audio.playing = 0;
+    smartbot_set_spk_data(SBOT_PKT_INDI_STOP, NULL, 0);
+    LOG(LOG_LVL_INFO, "[SBOT] =================== SmartBot audio play stop ===================\r\n");
+    return 0;
+}
+
 static int smartbot_audio_play(uint8_t *data, uint16_t size)
 {
     if (!sbot_audio.playing)
@@ -396,7 +409,7 @@ static int smartbot_audio_play(uint8_t *data, uint16_t size)
         if (!smartbot_set_spk_data(SBOT_PKT_INDI_START, NULL, 0))
         {
             sbot_audio.playing = 1;
-            LOG(LOG_LVL_INFO, "[SBOT] SmartBot audio play start\r\n");
+            LOG(LOG_LVL_INFO, "[SBOT] =================== SmartBot audio play start ===============\r\n");
         }
         else
         {
@@ -412,7 +425,7 @@ static int smartbot_audio_play(uint8_t *data, uint16_t size)
 
 static void smartbot_req_task_entry(void *arg)
 {
-    (void *)(arg);
+    (void)(arg);
 
     OS_Status status;
     sbot_event_t event;
@@ -436,9 +449,6 @@ static void smartbot_req_task_entry(void *arg)
                 if (smartbot_get_version()) break;
                 if (smartbot_set_mic()) break;
                 if (smartbot_set_spk()) break;
-                if (smartbot_set_offline_config(SBOT_OFFLINE_SUBCMD_MIC, 0x00)) break;
-                if (smartbot_set_offline_config(SBOT_OFFLINE_SUBCMD_WAKEUP, 0x01)) break;
-                if (smartbot_set_offline_config(SBOT_OFFLINE_SUBCMD_VAD, 160)) break;
                 state = SBOT_STATE_READY;
                 break;
             }
@@ -460,31 +470,32 @@ static void smartbot_req_task_entry(void *arg)
                         break;
                     }
 
-                    case SBOT_EVENT_KWS_WAKEUP:
+                    case SBOT_EVENT_EXTERNAL_WAKEUP:
                     {
-                        LOG(LOG_LVL_INFO, "[SBOT] ============================== kws wake up ==============================\r\n");
+                        MODE_CALL(sbot_mode_get(), on_conv_start);
                         smartbot_audio_play_local(SBOT_AUDIO_RES_WAKEUP);
+                        LOG(LOG_LVL_INFO, "[SBOT] ============================== external wake up ==============================\r\n");
                         break;
                     }
 
-                    case SBOT_EVENT_EXTERNAL_WAKEUP:
+                    case SBOT_EVENT_EXTERNAL_SHUTDOWN:
                     {
-                        struct smartbot_external_wakeup
-                        {
-                            uint8_t     cmd;
-                            uint8_t     subcmd;
-                            uint8_t     data;
-                        }
-                        __PACKED__ notify_data =
-                        {
-                            .cmd        = SBOT_CMD_SET_OFFLINE_CONFIG,
-                            .subcmd     = SBOT_OFFLINE_SUBCMD_WAKE_NOTIFY,
-                            .data       = 0x01,
-                        };
+                        MODE_CALL(sbot_mode_get(), on_conv_stop);
+                        LOG(LOG_LVL_INFO, "[SBOT] ============================== external shutdown ==============================\r\n");
+                        break;
+                    }
 
-                        LOG(LOG_LVL_INFO, "[SBOT] ============================== external wake up ==============================\r\n");
-                        smartbot_protocol_send_payload((uint8_t *)&notify_data, sizeof(notify_data));
-                        smartbot_audio_play_local(SBOT_AUDIO_RES_WAKEUP);
+                    case SBOT_EVENT_SET_MODE:
+                    {
+                        MODE_CALL(sbot_mode_get(), on_selected);
+                        smartbot_audio_play_local(sbot_mode_get()->res);
+                        LOG(LOG_LVL_INFO, "[SBOT] ============================== set mode ==============================\r\n");
+                        break;
+                    }
+                    
+                    case SBOT_EVENT_MIC_DATA_STOP:
+                    {
+                        MODE_CALL(sbot_mode_get(), on_mic_stop);
                         break;
                     }
 
@@ -525,6 +536,7 @@ static void smartbot_req_task_entry(void *arg)
                     case SBOT_EVENT_AUDIO_PLAY_LOCAL:
                     {
                         OS_MutexLock(&sbot_audio.lock, OS_WAIT_FOREVER);
+                        smartbot_audio_play_shutdown();
                         while (sbot_audio.curr + sbot_audio.framesize <= sbot_audio.end)
                         {
                             if (!smartbot_audio_play(sbot_audio.curr, sbot_audio.framesize))
@@ -537,14 +549,14 @@ static void smartbot_req_task_entry(void *arg)
                             }
                         }
                         OS_MutexUnlock(&sbot_audio.lock);
+                        smartbot_audio_play_shutdown();
+                        audio_buffer_clear();
                         break;
                     }
 
                     case SBOT_EVENT_AUDIO_PLAY_STOP:
                     {
-                        sbot_audio.playing = 0;
-                        smartbot_set_spk_data(SBOT_PKT_INDI_STOP, NULL, 0);
-                        LOG(LOG_LVL_INFO, "[SBOT] SmartBot audio play stop\r\n", event);
+                        smartbot_audio_play_shutdown();
                         break;
                     }
 
@@ -559,28 +571,65 @@ static void smartbot_req_task_entry(void *arg)
         }
     }
 
-    OS_ThreadDelete(&smartbot_req_task_entry);
+    OS_ThreadDelete(&task_sbot_req);
 }
 
 static void smartbot_rsp_task_entry(void *arg)
 {
-    (void *)(arg);
+    (void)(arg);
 
     OS_Status status;
     uint8_t subcmd;
+    sbot_rsp_msg_t message;
     sbot_frame_t *frame;
 
     LOG(LOG_LVL_INFO, "[SBOT] smartbot_rsp_task_entry start\r\n");
 
     while (1)
     {
-        frame = NULL;
-        status = OS_QueueReceive(&q_frame_rx, (void *)&frame, OS_WAIT_FOREVER);
-        if (OS_OK != status || NULL == frame)
+        status = OS_QueueReceive(&q_resp, (void *)&message, OS_WAIT_FOREVER);
+        if (OS_OK != status)
         {
             continue;
         }
 
+        switch (message.event)
+        {
+            case SBOT_EVENT_FRAME_RX:
+            {
+                goto __PROCESS_FRAME;
+            }
+
+            case SBOT_EVENT_EXTERNAL_WAKEUP:
+            {
+                server_if_send_abort(NULL);
+                server_if_connect();
+                smartbot_send_event(message.event);
+                break;
+            }
+
+            case SBOT_EVENT_EXTERNAL_SHUTDOWN:
+            {
+                smartbot_send_event(message.event);
+                break;
+            }
+
+            case SBOT_EVENT_SET_MODE:
+            {
+                server_if_send_abort(NULL);
+                sbot_mode_switch();
+                smartbot_send_event(message.event);
+                break;
+            }
+
+            default:
+                break;
+        }
+
+        continue;
+
+__PROCESS_FRAME:
+        frame = message.frame;
         subcmd = frame->data[0];
 
         switch (subcmd)
@@ -595,6 +644,7 @@ static void smartbot_rsp_task_entry(void *arg)
                     break;
                 }
                 /* else, this frame of data is an ACK to the host, appended to the queue. */
+                __attribute__((fallthrough));
             }
             case SBOT_CMD_SET_MIC_CONFIG:
             case SBOT_CMD_SET_SPK_CONFIG:
@@ -631,6 +681,7 @@ static void smartbot_rsp_task_entry(void *arg)
                     case SBOT_PKT_INDI_STOP:
                         LOG(LOG_LVL_INFO, "[SBOT] server upload stop\r\n");
                         server_if_audio_upload_stop();
+                        smartbot_send_event(SBOT_EVENT_MIC_DATA_STOP);
                         break;
                     default:
                         server_if_audio_upload_mid(mic_data->data, smartbot_be2le_u16(frame->length) - sizeof(struct smartbot_mic_data));
@@ -652,8 +703,10 @@ static void smartbot_rsp_task_entry(void *arg)
                     .setcode    = 0x00,
                 };
 
+                server_if_send_abort(NULL);
                 smartbot_protocol_send_payload((uint8_t *)&cfm_data, sizeof(cfm_data));
-                smartbot_send_event(SBOT_EVENT_KWS_WAKEUP);
+                LOG(LOG_LVL_INFO, "[SBOT] ============================== kws wake up ==============================\r\n");
+                smartbot_audio_play_local(SBOT_AUDIO_RES_WAKEUP);
                 server_if_connect();
                 break;
             }
@@ -671,14 +724,46 @@ static void smartbot_rsp_task_entry(void *arg)
         OS_Free(frame);
     }
 
-    OS_ThreadDelete(&smartbot_rsp_task_entry);
+    OS_ThreadDelete(&task_sbot_rsp);
+}
+
+static void on_mode_event(sbot_mode_event_t event)
+{
+    switch (event)
+    {
+        case SBOT_MEVT_CONV_MODE_SWITCH:
+        {
+            sbot_rsp_msg_t message = {.event = SBOT_EVENT_SET_MODE, };
+            OS_QueueSend(&q_resp, (const void *)&message, 0);
+            break;
+        }
+
+        case SBOT_MEVT_CONV_START:
+        {
+            sbot_rsp_msg_t message = {.event = SBOT_EVENT_EXTERNAL_WAKEUP, };
+            OS_QueueSend(&q_resp, (const void *)&message, 0);
+            break;
+        }
+
+        case SBOT_MEVT_CONV_STOP:
+        {
+            sbot_rsp_msg_t message = {.event = SBOT_EVENT_EXTERNAL_SHUTDOWN, };
+            OS_QueueSend(&q_resp, (const void *)&message, 0);
+            break;
+        }
+
+        default:
+            break;
+    }
 }
 
 int smartbot_init(void)
 {
     smartbot_protocol_init(smartbot_frame_rx_callback);
 
-    LN_ASSERT(OS_OK == OS_QueueCreate(&q_frame_rx,  32, sizeof(sbot_frame_t *)));
+    sbot_mode_register_callback(on_mode_event);
+
+    LN_ASSERT(OS_OK == OS_QueueCreate(&q_resp,      32, sizeof(sbot_rsp_msg_t)));
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_frame_ack, 32, sizeof(sbot_frame_t *)));
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_event,     16, sizeof(sbot_event_t)));
 
@@ -709,9 +794,11 @@ int smartbot_init(void)
     return 0;
 }
 
-int smartbot_external_wakeup(void)
+int smartbot_load_mode(void)
 {
-    return smartbot_send_event(SBOT_EVENT_EXTERNAL_WAKEUP);
+    sbot_mode_load();
+    smartbot_send_event(SBOT_EVENT_SET_MODE);
+    return 0;
 }
 
 int smartbot_audio_play_stream(void)

@@ -100,7 +100,7 @@ static void uart_async_init_dma(ln_uart_t *ln_uart)
 
     dma_init.dma_data_num = sizeof(ln_uart->buffer);
     dma_init.dma_mem_inc_en = DMA_MEM_INC_EN;
-    dma_init.dma_mem_addr = ln_uart->buffer;
+    dma_init.dma_mem_addr = (uint32_t)(ln_uart->buffer);
     dma_init.dma_dir = DMA_READ_FORM_P;
     dma_init.dma_p_addr = ln_uart->addr_rx;
     dma_init.dma_circ_mode_en = DMA_CIRC_MODE_DIS;
@@ -197,7 +197,7 @@ static inline void dma_irq_handler(ln_uart_t *ln_uart)
 
 void uart_aysnc_init(void (*on_recv_callback)(uint8_t *, uint16_t))
 {
-    for (int i = 0; i < sizeof(ln_uart_insts) / sizeof(ln_uart_insts[0]); ++i)
+    for (unsigned int i = 0; i < sizeof(ln_uart_insts) / sizeof(ln_uart_insts[0]); ++i)
     {
         uart_aysc_init_instance(&ln_uart_insts[i]);
         uart_async_init_dma(&ln_uart_insts[i]);
@@ -222,27 +222,27 @@ int uart_sync_write(uint8_t *data, uint16_t size)
 }
 
 #ifdef CONFIG_USING_LN_UART0
-void UART0_IRQHandler()
+void UART0_IRQHandler(void)
 {
     uart_irq_handler(&(ln_uart_insts[UART0]));
 }
 #endif
 
 #ifdef CONFIG_USING_LN_UART1
-void UART1_IRQHandler()
+void UART1_IRQHandler(void)
 {
     uart_irq_handler(&(ln_uart_insts[UART1]));
 }
 #endif
 
 #ifdef CONFIG_USING_LN_UART2
-void UART2_IRQHandler()
+void UART2_IRQHandler(void)
 {
     uart_irq_handler(&(ln_uart_insts[UART2]));
 }
 #endif
 
-void DMA_IRQHandler()
+void DMA_IRQHandler(void)
 {
 #if defined(CONFIG_USING_LN_UART0)
     dma_irq_handler(&(ln_uart_insts[UART0]));

@@ -14,7 +14,7 @@ typedef struct {
     char  pwd[PASSWORD_MAX_LEN];
 } softap_basic_param_t; 
 
-__STATIC_INLINE__ int sysparam_store(const char *key, const void *value, size_t value_len)
+int sysparam_store(const char *key, const void *value, size_t value_len)
 {
     int ret = ln_kv_set(key, value, value_len);
     if (ret != KV_ERR_NONE) {
@@ -23,7 +23,7 @@ __STATIC_INLINE__ int sysparam_store(const char *key, const void *value, size_t 
     return SYSPARAM_ERR_NONE;
 }
 
-__STATIC_INLINE__ int sysparam_load(const char *key, void *value_buf, size_t value_buf_size)
+int sysparam_load(const char *key, void *value_buf, size_t value_buf_size)
 {
     size_t v_len = 0;
     int ret = ln_kv_get(key, value_buf, value_buf_size, &v_len);
@@ -33,7 +33,7 @@ __STATIC_INLINE__ int sysparam_load(const char *key, void *value_buf, size_t val
     return SYSPARAM_ERR_NONE;
 }
 
-__STATIC_INLINE__ int sysparam_has_stored(const char *key)
+int sysparam_has_stored(const char *key)
 {
     return ln_kv_has_key(key);
 }

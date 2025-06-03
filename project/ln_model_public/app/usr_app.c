@@ -18,6 +18,7 @@
 #include "usr_app.h"
 #include "usr_ble_app.h"
 #include "net_config.h"
+#include "ui_button.h"
 
 #include "servers/server_interface.h"
 #include "smartbot/smartbot.h"
@@ -132,12 +133,13 @@ static void wifi_scan_complete_cb(void * arg)
     // 2.print all ap info in the list.
     LN_LIST_FOR_EACH_ENTRY(pnode, ap_info_node_t, list,list)
     {
+/*
         uint8_t * mac = (uint8_t*)pnode->info.bssid;
         ap_info_t *ap_info = &pnode->info;
-
-//        LOG(LOG_LVL_INFO, "\tCH=%2d,RSSI= %3d,", ap_info->channel, ap_info->rssi);
-//        LOG(LOG_LVL_INFO, "BSSID:[%02X:%02X:%02X:%02X:%02X:%02X],SSID:\"%s\"\r\n", \
-//                           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], ap_info->ssid);
+        LOG(LOG_LVL_INFO, "\tCH=%2d,RSSI= %3d,", ap_info->channel, ap_info->rssi);
+        LOG(LOG_LVL_INFO, "BSSID:[%02X:%02X:%02X:%02X:%02X:%02X],SSID:\"%s\"\r\n", \
+                            mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], ap_info->ssid);
+*/
     }
 
     wifi_manager_ap_list_update_enable(LN_TRUE);
@@ -184,6 +186,9 @@ static void usr_app_task_entry(void *params)
     LN_UNUSED(params);
     wifi_manager_init();
     wifi_init_sta();
+    server_if_task_create();
+    smartbot_load_mode();
+    ui_button_init();
     netconfig_manager();
     usr_net_status_led_init();
 
@@ -198,10 +203,8 @@ static void usr_app_task_entry(void *params)
 static void temp_cal_app_task_entry(void *params)
 {
     LN_UNUSED(params);
-    uint8_t cnt = 0;
     int8_t cap_comp = 0;
     uint16_t adc_val = 0;
-    int16_t curr_adc = 0;
 
     if (NVDS_ERR_OK == ln_nvds_get_xtal_comp_val((uint8_t *)&cap_comp)) {
         if ((uint8_t)cap_comp == 0xFF) {
@@ -219,14 +222,6 @@ static void temp_cal_app_task_entry(void *params)
 
         adc_val = drv_adc_read(ADC_CH0);
         wifi_do_temp_cal_period(adc_val);
-
-        curr_adc = (adc_val & 0xFFF);
-
-        cnt++;
-        if ((cnt % 10) == 0) {
-//            LOG(LOG_LVL_INFO, "adc raw: %4d, temp_IC: %4d\r\n", curr_adc, (int16_t)(25 + (curr_adc - 770) / 2.54f));
-//            LOG(LOG_LVL_INFO, "Total:%d; Free:%ld;\r\n", OS_HeapSizeGet(), OS_GetFreeHeapSize());
-        }
     }
 }
 
@@ -243,7 +238,6 @@ void creat_usr_app_task(void)
         LN_ASSERT(1);
     }
 
-    server_if_task_create();
     audio_buffer_init();
     smartbot_init();
 
@@ -268,7 +262,7 @@ void creat_usr_app_task(void)
 
     /* print sdk version */
     {
-        LOG(LOG_LVL_INFO, "LN882H SDK Ver: %s [build time:%s][0x%08x]\r\n",
+        LOG(LOG_LVL_INFO, "LN882H SDK Ver: %s [build time:%s][0x%08lx]\r\n",
                 LN882H_SDK_VERSION_STRING, LN882H_SDK_BUILD_DATE_TIME, LN882H_SDK_VERSION);
     }
 }

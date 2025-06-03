@@ -140,9 +140,6 @@ static void usr_net_config_button_check(void *parameter)
     }
     else
     {
-        if (net_config_gpio_sta >= 2 && net_config_gpio_sta <= 10) {
-            smartbot_external_wakeup();
-        }
         net_config_gpio_sta = 0;
     }
 }
@@ -152,7 +149,7 @@ static void ble_send_wifi_ap_list(void)
     ln_list_t *list;
     uint8_t node_count = 0;
     ap_info_node_t *pnode;
-    char json_str_buf[60] = {0};
+    char json_str_buf[80] = {0};
     #define AP_STR "{\"rssi\":%d,\"mac\":\"%02X%02X%02X%02X%02X%02X\",\"ssid\":\"%s\"}"
     uint8_t ap_max = 25;
 
@@ -180,6 +177,7 @@ static void ble_send_wifi_ap_list(void)
 
 void netconfig_info_parser(char *data, uint16_t data_len)
 {
+    (void)(data_len);
     //{"ForceGetSSID":"true"}
     //{"ssid":"tplink","password":"12345678"}
     cJSON *root = cJSON_Parse((char*)data);
@@ -219,12 +217,15 @@ static void ble_send_activation_code(char *act_code)
 }
 
 void wifi_connected_callback(void * arg) {
+    (void)(arg);
 }
 
 void wifi_disconnected_callback(void * arg) {
+    (void)(arg);
 }
 
 void netdev_get_ip_callback(struct netif *nif) {    
+    (void)(nif);
     _msg_queue_send(NETCFG_ID_WIFI_CONNECTED, 0, NULL);
 }
 
@@ -236,6 +237,7 @@ void netdev_get_ip_callback(struct netif *nif) {
 
 void netcfg_app_task_entry(void *params)
 {
+    (void)(params);
     ncfg_msg_t _msg;
     while (1)
     {

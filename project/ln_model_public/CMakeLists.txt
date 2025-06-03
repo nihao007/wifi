@@ -59,17 +59,13 @@ set(PROJ_ALL_SRC
     app/usr_app.c
     app/usr_ble_app.c
     app/smartbot/smartbot_protocol.c
+    app/smartbot/smartbot_modes.c
     app/smartbot/smartbot.c
     app/servers/xiaozhi/xiaozhi_server.c
     # app/network/app_web_server.c
     # app/network/app_ap_dns.c
     app/network/net_config.c
-    app/audio/audio_res_batlow.c
-    app/audio/audio_res_connected.c
-    app/audio/audio_res_netcfg.c
-    app/audio/audio_res_netcfgdone.c
-    app/audio/audio_res_netcfgfailed.c
-    app/audio/audio_res_wakeup.c
+    app/ui/ui_button.c
     app/audio/audio_buffer.c
     bsp/serial_hw.c
     bsp/serial_async.c
@@ -77,6 +73,9 @@ set(PROJ_ALL_SRC
     startup/startup_${CHIP_SERIAL}_gcc.c
     ${MODULE_SRC}
 )
+
+file(GLOB_RECURSE  AUDIO_RES_SRC  app/audio/audio_res*.c)
+list(APPEND PROJ_ALL_SRC ${AUDIO_RES_SRC})
 
 set(COMP_DHCPD_SUPPORT          ON  PARENT_SCOPE)
 set(COMP_LWIP_SUPPORT           ON  PARENT_SCOPE)
@@ -114,6 +113,7 @@ target_include_directories(${pro_executable_target}
     app/network
     app/audio
     app/servers
+    app/ui
 )
 
 include(gcc/gcc-custom-build-stage.cmake)

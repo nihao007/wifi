@@ -10,7 +10,8 @@ set(MCU         "-mthumb  -mabi=aapcs  ${CPU}  ${FPU}  ${FLOAT_ABI}")
 
 set(C_WARNFLAGS   "-Wall  -Wextra  -Wundef  -Wshadow  -Wredundant-decls        \
     -Wstrict-prototypes  -Wimplicit-function-declaration  -Wmissing-prototypes \
-    -Wdouble-promotion  -Wfloat-conversion -Wformat=2 "
+    -Wdouble-promotion  -Wfloat-conversion -Wformat=2 -Wno-missing-field-initializers \
+    -Wno-missing-prototypes  -Wno-redundant-decls"
 )
 
 set(CXX_WARNFLAGS   "-Wall  -Wextra  -Wundef  -Wshadow  -Wredundant-decls      \

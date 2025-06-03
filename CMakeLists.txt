@@ -126,6 +126,8 @@ else()
     set(COMP_LWIP_DIR           ${LN_SDK_ROOT}/components/net/lwip-2.1.3/src)
 endif()
 
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 add_compile_options(-fdiagnostics-color=always -Wno-undef)
 
 ################################################################################

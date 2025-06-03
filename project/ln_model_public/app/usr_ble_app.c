@@ -61,7 +61,7 @@ typedef struct
 
 static OS_Thread_t ble_g_usr_app_thread;
 static OS_Queue_t ble_usr_queue;
-static OS_Timer_t ble_usr_timer;
+// static OS_Timer_t ble_usr_timer;
 uint8_t g_ble_connected = 0;
 
 #define DATA_TRANS_1ST_SVR_UUID     {0x85,0x41,0xDC,0x24,0x0E,0xE5,0xA9,0xE0,0x93,0xF3,0xA3,0xB5,0x01,0x00,0x40,0x6E}
@@ -235,6 +235,7 @@ static void ln_ble_disconnect_cb(void *arg)
 #if (BLE_DATA_TRANS_SERVER)
 static void ln_ble_gatt_read_req_cb(void *arg)
 {
+    (void)(arg);
 }
 
 static void ln_ble_gatt_write_req_cb(void *arg)
@@ -356,6 +357,7 @@ extern void _msg_queue_send(uint16_t id, uint16_t length, void *msg);
 
 void ble_app_task_entry(void *params)
 {
+    (void)(params);
     ble_usr_msg_t usr_msg;
     ble_evt_connected_t *p_param = NULL;
 

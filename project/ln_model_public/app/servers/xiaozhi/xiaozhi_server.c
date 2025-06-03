@@ -119,6 +119,7 @@ typedef enum {
 #include "ln_misc.h"
 #include "server_interface.h"
 
+#if 0
 static char *get_device_id(void) {
     return "";
 }
@@ -134,6 +135,7 @@ static char *generat_client_id(void) {
 static char *get_client_id(void) {
     return "";
 }
+#endif
 
 /******************************************************************************/
 /*                      msg queue                                             */
@@ -168,7 +170,7 @@ static int opus_packet_encrypt(aes_param_t *aes, audio_param_t *audio, uint8_t *
     *(uint32_t*)&(aes->nonce_cnt[12]) = htonl(++audio->local_seq);
     memcpy(buf_out, aes->nonce_cnt, 16);
 
-    uint32_t nc_off = 0;
+    size_t nc_off = 0;
     uint8_t stream_block[16] = {0};
     if (0 != mbedtls_aes_crypt_ctr(&aes->aes_ctx, in_len, &nc_off, aes->nonce_cnt, stream_block, data_in, (uint8_t*)&buf_out[16])) {
         LOG(LOG_LVL_INFO, "Failed to encrypt audio data");
@@ -192,19 +194,19 @@ static int opus_packet_decrypt(aes_param_t *aes, audio_param_t *audio, uint8_t *
         return -1;
     }
 
-    uint32_t timestamp = ntohl(*(uint32_t*)&data_in[8]);
+    // uint32_t timestamp = ntohl(*(uint32_t*)&data_in[8]);
     uint32_t sequence  = ntohl(*(uint32_t*)&data_in[12]);
     if (sequence < audio->remote_seq) {
-        LOG(LOG_LVL_INFO, "RecvOPUS old seq: %d, expected: %d\r\n", sequence, audio->remote_seq);
+        LOG(LOG_LVL_INFO, "RecvOPUS old seq: %ld, expected: %ld\r\n", sequence, audio->remote_seq);
         return -2;
     }
     if (sequence != audio->remote_seq + 1) {
-        LOG(LOG_LVL_INFO, "RecvOPUS with wrong seq: %d, expected: %d\r\n", sequence, audio->remote_seq + 1);
+        LOG(LOG_LVL_INFO, "RecvOPUS with wrong seq: %ld, expected: %ld\r\n", sequence, audio->remote_seq + 1);
     }
     audio->remote_seq = sequence;
 
     uint32_t decrypted_size = in_len - 16;
-    uint32_t nc_off = 0;
+    size_t nc_off = 0;
     uint8_t stream_block[16] = {0};
 
     uint8_t *nonce_cnt = data_in; //first 16 bytes [12bytes nonce][4bytes counter][raw_data]    
@@ -324,6 +326,7 @@ int server_if_listen_detect(const char *wake_word) {
 }
 
 int server_if_send_abort(const char *reason) {
+    if (!server_if_is_audio_channel_opened() || g_xz_ctx.state != DEV_STATE_SPEAKING) return -1;
     return send_json_abort_speaking(g_xz_ctx.hello_rsp.session_id, reason);
 }
 
@@ -534,6 +537,7 @@ __exit_err:
     return -1;
 }
 
+#if 0
 static int parse_json_goodbye(const char *json_str)
 {
     cJSON *json = cJSON_Parse(json_str);
@@ -555,6 +559,7 @@ static int parse_json_goodbye(const char *json_str)
     cJSON_Delete(json);
     return 0;
 }
+#endif
 
 static void print_hello_rsp(hello_rsp_t *hello) {
     LOG(LOG_LVL_INFO, "hello rsp:\r\n");
@@ -609,6 +614,8 @@ static int parse_mqtt_msg(const char *json_str)
 /******************************************************************************/
 void mqtt_incoming_pub_callback(char* topic, uint16_t topic_len, char* message, uint16_t message_len)
 {
+    (void)(topic);
+    (void)(topic_len);
 #if 1
     char *message_str = OS_Malloc(message_len + 1);
     if (message_str) {
@@ -687,7 +694,7 @@ static void audio_40ms_80byte_send(uint8_t *buf, uint16_t len)
     if(ret < 0) {
         LOG(LOG_LVL_INFO, "Send data error!\r\n");
     } else {
-        LOG(LOG_LVL_INFO, "Total %d bytes send!\r\n", send_len);
+        // LOG(LOG_LVL_INFO, "Total %d bytes send!\r\n", send_len);
     }
 }
 
@@ -738,7 +745,7 @@ void server_if_audio_upload_start(void) {
     {
         if (server_if_connect()) {
             LOG(LOG_LVL_INFO, "Recreate session failed!\r\n");
-            return -1;
+            return;
         }
     }
     else if (g_xz_ctx.state == DEV_STATE_STANDBY) {
@@ -805,6 +812,7 @@ int server_if_connect(void)
 
 static void server_task_entry(void *params)
 {
+    (void)(params);
     _msg_t ser_msg;
     uint32_t timeout = 50; //ms
     xiaozhi_context_t *xz = &g_xz_ctx;
@@ -872,6 +880,7 @@ static void server_task_entry(void *params)
 
 static void udp_rx_task_entry(void *params)
 {
+    (void)(params);
     xiaozhi_context_t *xz = &g_xz_ctx;
     socklen_t addr_len = sizeof(struct sockaddr_in);
 
@@ -881,7 +890,7 @@ static void udp_rx_task_entry(void *params)
 
             int rcv_size = recvfrom(xz->udp.socket, xz->udp.recv_buf, UDP_RECV_BUF_SIZE, 0, (struct sockaddr*)&xz->udp._from, &addr_len);
             if(rcv_size > 0) {
-                LOG(LOG_LVL_INFO, "udp recv %d bytes.\r\n", rcv_size);
+                // LOG(LOG_LVL_INFO, "udp recv %d bytes.\r\n", rcv_size);
                 static uint8_t temp_out[UDP_RECV_BUF_SIZE];
                 memset(temp_out, 0, sizeof(temp_out));
                 opus_packet_decrypt(&xz->aes, &xz->audio, xz->udp.recv_buf, rcv_size, temp_out);

@@ -546,7 +546,11 @@
 /// WLAN Coexistence
 #if defined(CFG_WLAN_COEX)
     #define RW_WLAN_COEX                 1
-    #define RW_WLAN_COEX_TEST            (defined(CFG_WLAN_COEX_TEST))
+    #if defined(CFG_WLAN_COEX_TEST)
+        #define RW_WLAN_COEX_TEST        1
+    #else
+        #define RW_WLAN_COEX_TEST        0
+    #endif
 #else
     #define RW_WLAN_COEX                 0
     #define RW_WLAN_COEX_TEST            0

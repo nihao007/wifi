@@ -233,9 +233,21 @@ set(CJSON_SRC
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/modules/cJSON-1.7.18)
 list(APPEND MODULE_SRC ${CJSON_SRC})
 
+############################### MultiButton ####################################
+set(MULTIBUTTON_SRC
+    ${CMAKE_CURRENT_SOURCE_DIR}/modules/MultiButton/multi_button.c
+)
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/modules/MultiButton)
+list(APPEND MODULE_SRC ${MULTIBUTTON_SRC})
+
 ###################################  MQTT  #####################################
 set(MQTT_SRC
     ${CMAKE_CURRENT_SOURCE_DIR}/mqtt_client/mqtt_client.c
 )
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/mqtt_client)
 list(APPEND MODULE_SRC ${MQTT_SRC})
+
+set_source_files_properties(
+    ${MODULE_SRC}
+    PROPERTIES COMPILE_FLAGS "-w"
+)

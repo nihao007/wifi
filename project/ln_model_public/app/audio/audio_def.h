@@ -21,6 +21,10 @@ extern audio_res_t audio_res_netcfg;
 extern audio_res_t audio_res_netcfgdone;
 extern audio_res_t audio_res_netcfgfailed;
 extern audio_res_t audio_res_wakeup;
+extern audio_res_t audio_res_mode_awk;
+extern audio_res_t audio_res_mode_click;
+extern audio_res_t audio_res_mode_longpress;
+extern audio_res_t audio_res_mode_vad;
 
 #ifdef __cplusplus
 }

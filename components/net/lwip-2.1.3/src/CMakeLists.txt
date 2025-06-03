@@ -201,6 +201,8 @@ if(NOT DEFINED PROJECT_CFG_DIR)
     set(PROJECT_CFG_DIR ${LN_SDK_ROOT}/project/${USER_PROJECT}/cfg)
 endif()
 
+target_compile_options(${lwip_static_target} PRIVATE -w)
+
 target_include_directories(${lwip_static_target}
     PUBLIC
     ${LN_SDK_ROOT}/project/${USER_PROJECT}/bsp
