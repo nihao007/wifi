@@ -149,9 +149,17 @@ static void ble_send_wifi_ap_list(void)
     ln_list_t *list;
     uint8_t node_count = 0;
     ap_info_node_t *pnode;
-    char json_str_buf[80] = {0};
-    #define AP_STR "{\"rssi\":%d,\"mac\":\"%02X%02X%02X%02X%02X%02X\",\"ssid\":\"%s\"}"
-    uint8_t ap_max = 25;
+    char json_str_buf[88] = {0};
+    #define AP_STR "{\"rssi\":%d,\"mac\":\"%02X%02X%02X%02X%02X%02X\",\"ssid\":\"%s\"}\r\n"
+    int8_t ap_max = 30;
+
+    #define SEND_WIFI_LIST_TIME_MIN  3000
+    static uint32_t last_tick = 0;
+    if ((OS_GetTicks() - last_tick) < SEND_WIFI_LIST_TIME_MIN) {
+        last_tick = OS_GetTicks();
+        return;
+    }
+    last_tick = OS_GetTicks();    
 
     wifi_manager_ap_list_update_enable(LN_FALSE);
     // 1.get ap info list.
@@ -162,16 +170,13 @@ static void ble_send_wifi_ap_list(void)
         uint8_t * m = (uint8_t*)pnode->info.bssid;
         ap_info_t *ap_info = &pnode->info;
 
-        if (strlen(ap_info->ssid) > 0) {
+        if ((strlen(ap_info->ssid) > 0) && (ap_max--)) {
             snprintf(json_str_buf, sizeof(json_str_buf), AP_STR, ap_info->rssi, m[0],m[1],m[2],m[3],m[4],m[5], ap_info->ssid);
             ble_trans_svr_notify_send(json_str_buf, strlen(json_str_buf));
-            LOG(LOG_LVL_INFO, "\t%s\r\n", (char *)json_str_buf);
-
-            if (!(ap_max--)) {
-                break;
-            }
+            LOG(LOG_LVL_INFO, "\t%s", (char *)json_str_buf);
         }
     }
+    LOG(LOG_LVL_INFO, "=====================>\r\n");
     wifi_manager_ap_list_update_enable(LN_TRUE);
 }
 
@@ -203,17 +208,17 @@ void netconfig_info_parser(char *data, uint16_t data_len)
 static void ble_send_netcfg_state(int netcfg_state)
 {
     char json_str_buf[60] = {0};
-    snprintf(json_str_buf, sizeof(json_str_buf), "{\"sta_code\":\"%d\"}", netcfg_state);
+    snprintf(json_str_buf, sizeof(json_str_buf), "{\"sta_code\":\"%d\"}\r\n", netcfg_state);
     ble_trans_svr_notify_send(json_str_buf, strlen(json_str_buf));
-    LOG(LOG_LVL_INFO, "\t%s\r\n", (char *)json_str_buf);
+    LOG(LOG_LVL_INFO, "\t%s", (char *)json_str_buf);
 }
 
 static void ble_send_activation_code(char *act_code)
 {
     char json_str_buf[60] = {0}; 
-    snprintf(json_str_buf, sizeof(json_str_buf), "{\"act_code\":\"%s\"}", act_code);
+    snprintf(json_str_buf, sizeof(json_str_buf), "{\"act_code\":\"%s\"}\r\n", act_code);
     ble_trans_svr_notify_send(json_str_buf, strlen(json_str_buf));
-    LOG(LOG_LVL_INFO, "\t%s\r\n", (char *)json_str_buf);
+    LOG(LOG_LVL_INFO, "\t%s", (char *)json_str_buf);
 }
 
 void wifi_connected_callback(void * arg) {

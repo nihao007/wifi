@@ -225,6 +225,7 @@ static void ln_ble_disconnect_cb(void *arg)
         if(BLE_CONFIG_AUTO_ADV && LE_ADV_STATE_STOPED == le_adv_state_get()) {
             ln_ble_adv_start();
         }
+        g_user_svc_desc_tab[0].ccc = 0;
     }
 
     ble_evt_disconnected_t *data = blib_malloc(sizeof(ble_evt_disconnected_t));
@@ -243,6 +244,12 @@ static void ln_ble_gatt_write_req_cb(void *arg)
     ble_evt_gatt_write_req_t *p_gatt_write = (ble_evt_gatt_write_req_t *)arg;
 
     hexdump(LOG_LVL_INFO, "[recv data]", (void *)p_gatt_write->value, p_gatt_write->length);
+    
+    uint8_t ccc_handle = g_user_svc_desc_tab[0].desc.start_handle + DATA_TRANS_DECL_CHAR_TX_CCC;
+    if(ccc_handle == p_gatt_write->handle) {
+        g_user_svc_desc_tab[0].ccc = *((uint16_t *)p_gatt_write->value);
+        return;
+    }
     
     uint8_t *value = blib_malloc(p_gatt_write->length);
 	if (value == NULL) {
@@ -351,6 +358,24 @@ void ble_trans_svr_notify_send(char *data, uint16_t data_len)
     send_info.len  = send_len;
     send_info.data = (uint8_t *)data;
     ln_ble_trans_svr_ntf(&send_info);
+    OS_MsDelay(3);
+
+    // int16_t data_str_len = data_len;
+    // char * data_str = data;
+    // ln_trans_svr_send_t send_info;
+    // uint8_t send_len = 0;
+    // do{
+    //     send_len = (data_str_len >= 20) ? 20 : data_str_len;
+    //     send_info.conn_idx = 0;
+    //     send_info.hdl  = ble_get_notify_handle(0);
+    //     send_info.len  = send_len;
+    //     send_info.data = (uint8_t *)data_str;
+    //     ln_ble_trans_svr_ntf(&send_info);
+    //     OS_MsDelay(2);
+    //     // LOG(LOG_LVL_INFO, "notify send:%d\r\n", send_len);
+    //     data_str_len -= send_len;
+    //     data_str     += send_len;
+    // } while(data_str_len > 0);
 }
 
 extern void _msg_queue_send(uint16_t id, uint16_t length, void *msg);
@@ -358,8 +383,13 @@ extern void _msg_queue_send(uint16_t id, uint16_t length, void *msg);
 void ble_app_task_entry(void *params)
 {
     (void)(params);
+    #define BLE_RECV_LEN (80)
+    static char recv_data[BLE_RECV_LEN + 1] = {0};
+    static uint16_t recv_index = 0;
+    uint16_t len = 0;
+    
     ble_usr_msg_t usr_msg;
-    ble_evt_connected_t *p_param = NULL;
+    // ble_evt_connected_t *p_param = NULL;
 
     ln_kv_ble_app_init();
     usr_queue_creat();
@@ -373,14 +403,16 @@ void ble_app_task_entry(void *params)
             {
                 case BLE_MSG_CONN_IND:
                     g_ble_connected = 1;
+                    // p_param = (ble_evt_connected_t *)(usr_msg.msg);
+                    // ln_gatt_exc_mtu(p_param->conn_idx);
 
-                    p_param = (ble_evt_connected_t *)(usr_msg.msg);
-                    ln_gatt_exc_mtu(p_param->conn_idx);
-
-                    ln_gap_set_le_pkt_size_t pkt_size;
-                    pkt_size.tx_octets = 251;
-                    pkt_size.tx_time   = 2120;
-                    ln_gap_set_le_pkt_size(p_param->conn_idx,  &pkt_size);
+                    // OS_MsDelay(800);
+                    // ln_ble_conn_param_t conn_param;
+                    // conn_param.intv_min = 80;
+                    // conn_param.intv_max = 90;
+                    // conn_param.latency  = 0;
+                    // conn_param.time_out = 3000;
+                    // ln_ble_conn_param_update(p_param->conn_idx, &conn_param);
                     break;
 
                 case BLE_MSG_DISCONN_IND:
@@ -388,7 +420,19 @@ void ble_app_task_entry(void *params)
                     break;
 
                 case BLE_MSG_GATT_WRITE_DATA:
-                    netconfig_info_parser(usr_msg.msg, usr_msg.len);
+                    len = usr_msg.len > BLE_RECV_LEN ? BLE_RECV_LEN : usr_msg.len;
+                    if ((recv_index + len) > BLE_RECV_LEN) {
+                        recv_index = 0;
+                    }
+                    memcpy(&recv_data[recv_index], usr_msg.msg, len);
+                    recv_index += len;
+                    recv_data[recv_index + 1] = '\0';
+
+                    if (strstr(recv_data, "\r\n")) {
+                        netconfig_info_parser(recv_data, strlen(recv_data));
+                        recv_data[0] = '\0';
+                        recv_index = 0;
+                    }
                     break;
 
                 default:
