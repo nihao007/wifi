@@ -3,9 +3,6 @@
 #include "hal/hal_flash.h"
 #include "netif/ethernetif.h"
 
-//#include "ota_port.h"
-//#include "ota_image.h"
-//#include "ota_types.h"
 #include "ln_nvds.h"
 
 #include "utils/reboot_trace/reboot_trace.h"
@@ -19,35 +16,32 @@
 #include "httpsclient_debug.h"
 #include "ota_activate.h"
 
-#include "mbedtls/md.h"
-#include "mbedtls/sha256.h"
-
-
-//HTTP headers
-#define ACT_VERSION      (2) //1 or 2
-#define DEVICE_ID        "00:50:3b:66:d4:a9"//"00:50:3b:66:d4:a8" //MAC   "34:cd:b0:b2:49:60"
-#define CLIENT_ID        "7b94d69a-9808-4c59-9c9b-704333b38af7" //CLIENT_ID
-#define USER_AGENT       "bread-compact-wifi-128x64/1.0.1" //board_name/firmware_ver
-#define ACCEPT_LANGUAGE  "en-US" //"en-US" "en-GB" "zh-CN" "zh-TW" "ja" "ko" 
-#define CONTENT_TYPE     "application/json"
+#include "hmac_mgmt.h"
+#include "board_info.h"
+#include "net_config.h"
 
 #define HTTP_POST_HDR_EXT  "Activation-Version: %d\r\nDevice-Id: %s\r\nClient-Id: %s\r\nUser-Agent: %s\r\nAccept-Language: %s\r\nContent-Type: %s\r\n"
-
-//BODY
-#define APP_VERSION     "1.0.1"
-#define APP_ELF_SHA256  "c8a8ecb6d6fbcda682494d9675cd1ead240ecf38bdde75282a42365a0e396033"
-#define BOARD_TYPE      "bread-compact-wifi"
-#define BOARD_NAME      "bread-compact-wifi-128x64"
-#define BOARD_SSID      "卧室"
-#define BOARD_RSSI      -55
-#define BOARD_CHANNEL   1
-#define BOARD_IP        "192.168.1.11"
-#define BOARD_MAC       DEVICE_ID
 
 #define HTTP_POST_BODY  "{ \
 \"application\":{\"version\":\"%s\",\"elf_sha256\":\"%s\"}, \
 \"board\":{\"type\":\"%s\",\"name\":\"%s\",\"ssid\":\"%s\",\"rssi\":%d,\"channel\":%d,\"ip\":\"%s\",\"mac\":\"%s\"}}"
 
+http_post_rsp_t g_http_post_rsp = {0};
+
+
+////////////////////////////////////////////////////////////////////////////////
+
+http_post_rsp_t *get_http_post_result(void) {
+    return &g_http_post_rsp;
+}
+
+char *get_act_code(void) {
+    return g_http_post_rsp.act_code;
+}
+
+bool is_device_activated(void) {
+    return (true != g_http_post_rsp.has_act_challenge);
+}
 
 void update_system_time(double timestamp, int timezone_offset) // 设置系统时间
 {
@@ -63,8 +57,6 @@ void update_system_time(double timestamp, int timezone_offset) // 设置系统�
     tv.tv_usec = (suseconds_t)((long long)ts % 1000) * 1000;  // 剩余的毫秒转换为微秒
     settimeofday(&tv, NULL);
 }
-
-http_post_rsp_t g_http_post_rsp = {0};
 
 static int parse_json_http_post_rsp(const char *json_str)
 {
@@ -116,7 +108,7 @@ static int parse_json_http_post_rsp(const char *json_str)
         if (timestamp       && cJSON_IsNumber(timestamp) && \
             timezone_offset && cJSON_IsNumber(timezone_offset))
         {
-            post_rsp->ser_timestamp       = timestamp->valuedouble;
+            post_rsp->ser_timestamp       = (int64_t)timestamp->valuedouble;
             post_rsp->ser_timezone_offset = timezone_offset->valueint;
         } else {
             goto __exit_err;
@@ -161,11 +153,13 @@ static int parse_json_http_post_rsp(const char *json_str)
             LOG(LOG_LVL_INFO, "*****************************\r\n");
             LOG(LOG_LVL_INFO, "*           %s        *\r\n", post_rsp->act_code);
             LOG(LOG_LVL_INFO, "*****************************\r\n");
-            
+
+            device_notify_activation_state(false);
         } else {
             goto __exit_err;
         }
     } else {
+        device_notify_activation_state(true);
         goto __exit_err;
     }
 
@@ -176,57 +170,6 @@ __exit_err:
     return -1;
 }
 
-char *ln_get_serial_number(void) {
-    //return "LN882H_AI_BOX_1_C3719A891706E02F"; // 00:50:3b:66:d4:a8
-    return "LN882H_AI_BOX_1_A4A3A6835179FA3D"; // 00:50:3b:66:d4:a9
-}
-char *ln_get_license_key(void) {
-    //return "ILn5KoYRJesMIlOQN7njb9YbNptU8FSm"; // 00:50:3b:66:d4:a8
-    return "fcM1oESf0h0raMpT36kg9TzcOMdoNaoe"; // 00:50:3b:66:d4:a9
-}
-
-
-static int ln_cal_hamc_sha256(const uint8_t *key, uint16_t key_len, const uint8_t *msg, uint16_t msg_len, uint8_t *digest, uint16_t digest_len)
-{
-    int ret = 0;    
-
-    mbedtls_md_context_t ctx;
-    mbedtls_md_type_t md_type = MBEDTLS_MD_SHA256;
-    mbedtls_md_init(&ctx);
-    
-    ret = mbedtls_md_setup(&ctx, mbedtls_md_info_from_type(md_type), 1); // 1表示HMAC模式 // 设置HMAC算法
-    if (ret != 0) {
-        //printf("Error: mbedtls_md_setup() failed with error %d\n", ret);
-        goto exit;
-    }
-    
-    ret = mbedtls_md_hmac_starts(&ctx, key, key_len);// 初始化HMAC计算
-    if (ret != 0) {
-        //printf("Error: mbedtls_md_hmac_starts() failed with error %d\n", ret);
-        goto exit;
-    }
-
-    ret = mbedtls_md_hmac_update(&ctx, msg, msg_len);// 添加消息数据
-    if (ret != 0) {
-        //printf("Error: mbedtls_md_hmac_update() failed with error %d\n", ret);
-        goto exit;
-    }
-    
-    ret = mbedtls_md_hmac_finish(&ctx, digest);// 完成HMAC计算
-    if (ret != 0) {
-        //printf("Error: mbedtls_md_hmac_finish() failed with error %d\n", ret);
-        goto exit;
-    }
-    
-exit:
-    mbedtls_md_free(&ctx);
-    return ret;
-}
-
-int ln_hmac_calculate(char *key, uint8_t *act_challenge, uint16_t len, uint8_t *hmac_result)
-{
-    ln_cal_hamc_sha256((const uint8_t *)key, 32, (const uint8_t *)act_challenge, len, hmac_result, 64);
-}
 
 void gen_activation_payload(char *activation_challenge, char *json_buf, uint16_t buf_len)
 {
@@ -234,10 +177,9 @@ void gen_activation_payload(char *activation_challenge, char *json_buf, uint16_t
 
     uint8_t hmac_result[32] = {0};
     char hmac_hex_str[68] = {0};
-    char *license_key   = ln_get_license_key();
     char *serial_number = ln_get_serial_number();
-    
-    ln_hmac_calculate(license_key, (uint8_t*)activation_challenge, strlen(activation_challenge), hmac_result); // 使用Key0计算HMAC
+
+    ln_hmac_calculate((uint8_t*)activation_challenge, strlen(activation_challenge), hmac_result);
     for (size_t i = 0; i < sizeof(hmac_result); i++) {
         sprintf(&hmac_hex_str[i*2], "%02x", hmac_result[i]);
     }
@@ -262,8 +204,8 @@ int http_check_version(char *url_str)
     char *body       = tmp_buf + HEADER_EXT_BUF_SIZE;
     char *recv_buf   = tmp_buf + HEADER_EXT_BUF_SIZE + BODY_BUF_SIZE;
     memset(tmp_buf, 0, (HEADER_EXT_BUF_SIZE + BODY_BUF_SIZE + RECV_BUF_SIZE));
-    snprintf(header_ext, HEADER_EXT_BUF_SIZE, HTTP_POST_HDR_EXT, ACT_VERSION,  DEVICE_ID, CLIENT_ID, USER_AGENT, ACCEPT_LANGUAGE, CONTENT_TYPE);
-    snprintf(body,       BODY_BUF_SIZE,       HTTP_POST_BODY,    APP_VERSION, APP_ELF_SHA256, BOARD_TYPE, BOARD_NAME, BOARD_SSID, BOARD_RSSI, BOARD_CHANNEL, BOARD_IP, BOARD_MAC);
+    snprintf(header_ext, HEADER_EXT_BUF_SIZE, HTTP_POST_HDR_EXT, ACT_VERSION,  get_device_id_str(), get_client_id_str(), USER_AGENT, ACCEPT_LANGUAGE, CONTENT_TYPE);
+    snprintf(body,       BODY_BUF_SIZE,       HTTP_POST_BODY,    APP_VERSION, APP_ELF_SHA256, BOARD_TYPE, BOARD_NAME, BOARD_SSID, BOARD_RSSI, BOARD_CHANNEL, BOARD_IP, get_device_id_str());
 
     LOG_IMSG("http check_version start.!!!");
     if (NULL == (http_info = httpinfo_new())) {
@@ -331,7 +273,7 @@ int http_activate(char *url_str)
     char *header_ext = tmp_buf;
     char *body_json  = tmp_buf + ACT_HEADER_EXT_BUF_SIZE;
     char *recv_buf   = tmp_buf + ACT_HEADER_EXT_BUF_SIZE + ACT_BODY_BUF_SIZE;
-    snprintf(header_ext, HEADER_EXT_BUF_SIZE, HTTP_POST_HDR_EXT, ACT_VERSION,  DEVICE_ID, CLIENT_ID, USER_AGENT, ACCEPT_LANGUAGE, CONTENT_TYPE);
+    snprintf(header_ext, HEADER_EXT_BUF_SIZE, HTTP_POST_HDR_EXT, ACT_VERSION,  get_device_id_str(), get_client_id_str(), USER_AGENT, ACCEPT_LANGUAGE, CONTENT_TYPE);
     gen_activation_payload(post_rsp->act_challenge, body_json, ACT_BODY_BUF_SIZE);
 
     LOG_IMSG("http_activate start.!!!\r\n");
@@ -367,7 +309,9 @@ int http_activate(char *url_str)
     OS_Free(tmp_buf);
 
     if (ret_code == 0) {
-        LOG_IMSG("Activation successful ^_^\r\n");
+        LOG(LOG_LVL_INFO, "\r\n**********************************************\r\n");
+        LOG(LOG_LVL_INFO, "*           Activation successful ^_^         \r\n");
+        LOG(LOG_LVL_INFO, "**********************************************\r\n\r\n");
     }
     return ret_code;
 }
@@ -389,9 +333,8 @@ int ota_activate(char *url) {
         } else {
             vTaskDelay(8000);
         }
-
-        // if (device_state_ == kDeviceStateIdle) {
-        //     break;
-        // }
     } 
+
+    return ret;
 }
+

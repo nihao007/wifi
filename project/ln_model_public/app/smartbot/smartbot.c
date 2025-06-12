@@ -38,6 +38,7 @@ typedef enum smartbot_event
     SBOT_EVENT_AUDIO_PLAY_STOP,
     SBOT_EVENT_SET_MODE,
     SBOT_EVENT_MIC_DATA_STOP,
+    SBOT_EVENT_AUDIO_SET_VOLUME,
 }
 sbot_event_t;
 
@@ -70,6 +71,7 @@ static OS_Queue_t  q_event, q_resp, q_frame_ack;
 static OS_Timer_t  t_player;
 static sbot_audio_t sbot_audio;
 static audio_res_t *sbot_audio_res_table[] = SBOT_AUDIO_RES_TABLE;
+static uint8_t sbot_spk_volume = 100;
 
 static inline int smartbot_send_event(sbot_event_t event)
 {
@@ -240,7 +242,7 @@ static int smartbot_set_spk(void)
         .cmd            = SBOT_CMD_SET_SPK_CONFIG,
         .sample_rate    = smartbot_le2be_u32(16000),
         .bit            = 16,
-        .volume         = 100,
+        .volume         = sbot_spk_volume,
         .format         = 2,
         .max_send_len   = smartbot_le2be_u32(520),
     };
@@ -496,6 +498,12 @@ static void smartbot_req_task_entry(void *arg)
                     case SBOT_EVENT_MIC_DATA_STOP:
                     {
                         MODE_CALL(sbot_mode_get(), on_mic_stop);
+                        break;
+                    }
+
+                    case SBOT_EVENT_AUDIO_SET_VOLUME:
+                    {
+                        smartbot_set_spk();
                         break;
                     }
 
@@ -804,4 +812,10 @@ int smartbot_load_mode(void)
 int smartbot_audio_play_stream(void)
 {
     return smartbot_send_event(SBOT_EVENT_AUDIO_PLAY_STREAM);
+}
+
+int smartbot_audio_set_volume(uint8_t vol)
+{
+    sbot_spk_volume = vol;
+    return smartbot_send_event(SBOT_EVENT_AUDIO_SET_VOLUME);
 }

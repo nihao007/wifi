@@ -64,6 +64,8 @@ int smartbot_audio_play_local(sbot_audio_res_t res);
 
 int smartbot_audio_play_stream(void);
 
+int smartbot_audio_set_volume(uint8_t vol);
+
 #ifdef __cplusplus
 }
 #endif

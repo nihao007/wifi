@@ -58,6 +58,10 @@ set(PROJ_ALL_SRC
     app/main.c
     app/usr_app.c
     app/usr_ble_app.c
+    app/ota_activate.c
+    app/ln_cli.c
+    app/hmac_mgmt.c
+    app/board_info.c
     app/smartbot/smartbot_protocol.c
     app/smartbot/smartbot_modes.c
     app/smartbot/smartbot.c

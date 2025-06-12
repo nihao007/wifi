@@ -15,6 +15,7 @@ void netconfig_send_successful(void);
 void wifi_connected_callback(void * arg);
 void wifi_disconnected_callback(void * arg);
 void netdev_get_ip_callback(struct netif *nif);
+void device_notify_activation_state(bool is_activated);
 
 
 #endif // _NET_CONFIG_H_

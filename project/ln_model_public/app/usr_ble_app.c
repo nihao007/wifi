@@ -378,8 +378,6 @@ void ble_trans_svr_notify_send(char *data, uint16_t data_len)
     // } while(data_str_len > 0);
 }
 
-extern void _msg_queue_send(uint16_t id, uint16_t length, void *msg);
-
 void ble_app_task_entry(void *params)
 {
     (void)(params);

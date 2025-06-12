@@ -16,6 +16,7 @@
 #include "mqtt_client.h"
 #include "cJSON.h"
 #include "net_config.h"
+#include "ota_activate.h"
 
 typedef struct {
     char     session_id[10];
@@ -82,15 +83,15 @@ static on_server_state_changed_t on_state_changed;
 //    .password  = "QYFk283hq8wp41Bsxbi2Fw+qBGGAIzAE47p+cKhYK1c=",
 //};
 
-//78:1c:3c:4b:51:78 doit-ai-01-kit WL Activate device
-mqtt_client_cfg_t g_mqtt_cfg = {
-    .hostname  = "mqtt.xiaozhi.me",
-    .port      = 8883,
-    .keepalive = 90,
-    .client_id = "GID_test@@@78_1c_3c_4b_51_78@@@7b94d69a-9808-4c59-9c9b-704333b38aff",
-    .username  = "eyJpcCI6IjExNi4yMzcuMjI4LjEzMCJ9",
-    .password  = "V98oD/iz2QFBxmgjAhvhzPUCaZ8+9gclxO3ZwmtY1OQ=",
-};
+// //78:1c:3c:4b:51:78 doit-ai-01-kit WL Activate device
+// mqtt_client_cfg_t g_mqtt_cfg = {
+//     .hostname  = "mqtt.xiaozhi.me",
+//     .port      = 8883,
+//     .keepalive = 90,
+//     .client_id = "GID_test@@@78_1c_3c_4b_51_78@@@7b94d69a-9808-4c59-9c9b-704333b38aff",
+//     .username  = "eyJpcCI6IjExNi4yMzcuMjI4LjEzMCJ9",
+//     .password  = "V98oD/iz2QFBxmgjAhvhzPUCaZ8+9gclxO3ZwmtY1OQ=",
+// };
 
 // //34:cd:b0:b2:49:60 (虾哥 Mini C3 红色)
 // mqtt_client_cfg_t g_mqtt_cfg = {
@@ -101,6 +102,18 @@ mqtt_client_cfg_t g_mqtt_cfg = {
 //     .username  = "eyJpcCI6IjExNi4yMzcuMjI4LjEzMCJ9",
 //     .password  = "H40/lcDh81kWvGphnx8MKwSXKaEf/Y//3sLYYrWA1is=",
 // };
+
+static mqtt_client_cfg_t g_mqtt_cfg = {0};
+static void mqtt_client_param_update(void) {
+    http_post_rsp_t * http_rsp = get_http_post_result();
+
+    g_mqtt_cfg.hostname  = http_rsp->mqtt_endpoint;
+    g_mqtt_cfg.port      = 8883;
+    g_mqtt_cfg.keepalive = 90;
+    g_mqtt_cfg.client_id = http_rsp->mqtt_client_id;
+    g_mqtt_cfg.username  = http_rsp->mqtt_username;
+    g_mqtt_cfg.password  = http_rsp->mqtt_password;
+}
 
 typedef enum {
     SERVER_CONNECTED,
@@ -113,29 +126,6 @@ typedef enum {
     SERVER_TTS_STOP,
 } server_msg_id_t;
 
-/******************************************************************************/
-/*                    Generat device-id/client-id                             */
-/******************************************************************************/
-#include "ln_misc.h"
-#include "server_interface.h"
-
-#if 0
-static char *get_device_id(void) {
-    return "";
-}
-static char *generat_client_id(void) {
-    //7b94d69a-9808-4c59-9c9b-704333b38aff
-    static char client_id_str[40] = {0};
-    uint8_t p[16] = {0};
-    ln_generate_true_random_16bytes(p);
-    snprintf(client_id_str, sizeof(client_id_str), "%x%x%x%x-%x%x-%x%x-%x%x-%x%x%x%x%x%x", p[0],p[1],p[2],p[3],p[4], \
-                           p[5],p[6],p[7],p[8],p[9],p[10],p[11],p[12],p[13],p[14],p[15]);
-    return client_id_str;
-}
-static char *get_client_id(void) {
-    return "";
-}
-#endif
 
 /******************************************************************************/
 /*                      msg queue                                             */
@@ -237,6 +227,40 @@ static int send_json_hello_req(uint16_t sample_rate, uint8_t frame_duration)
     char *json_str = OS_Malloc(220);
     if (json_str) {
         snprintf(json_str, 220, HELLO_STR, 3, "udp", sample_rate, frame_duration); //version: 1, transport: udp, sample_rate: 16000, frame_duration: 40
+        __mqtt_cli_publish((const char*)pub_topic, (const char *)json_str, strlen(json_str), 0, 0);
+        OS_Free(json_str);
+        return 0;
+    }
+    LOG(LOG_LVL_ERROR, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
+    return -1;
+}
+
+static int send_json_iot_descriptors(char *session_id)
+{
+#define IOT_STR "{\"session_id\":\"%s\",\"type\":\"iot\",\"update\":true,\"descriptors\":\
+[{\"name\":\"Speaker\",\"description\":\"扬声器\",\"properties\":{\
+\"volume\":{\"description\":\"当前音量值\",\"type\":\"number\"}},\
+\"methods\":{\"SetVolume\":{\"description\":\"设置音量\",\
+\"parameters\":{\"volume\":{\"description\":\"0到100之间的整数\",\"type\":\"number\"}}}}}]}"
+
+    char *json_str = OS_Malloc(350);
+    if (json_str) {
+        snprintf(json_str, 350, IOT_STR, session_id);
+        __mqtt_cli_publish((const char*)pub_topic, (const char *)json_str, strlen(json_str), 0, 0);
+        OS_Free(json_str);
+        return 0;
+    }
+    LOG(LOG_LVL_ERROR, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
+    return -1;
+}
+
+static int send_json_iot_states(char *session_id, uint8_t volumn)
+{
+#define IOT_STATE_STR "{\"session_id\":\"%s\",\"type\":\"iot\",\"update\":true,\"states\":[{\"name\":\"Speaker\",\"state\":{\"volume\":%d}}]}"
+
+    char *json_str = OS_Malloc(120);
+    if (json_str) {
+        snprintf(json_str, 120, IOT_STATE_STR, session_id, volumn);
         __mqtt_cli_publish((const char*)pub_topic, (const char *)json_str, strlen(json_str), 0, 0);
         OS_Free(json_str);
         return 0;
@@ -478,7 +502,7 @@ static int parse_json_iot(const char *json_str)
     }
 
     char *curr_session_id;
-    cJSON *session_id, *descriptors, *states;
+    cJSON *session_id, *descriptors, *states, *commands;
     cJSON *type = cJSON_GetObjectItem(json, "type");
     if (!type || !cJSON_IsString(type) || strcmp(type->valuestring, "iot") != 0) {
         goto __exit_err;
@@ -498,9 +522,26 @@ static int parse_json_iot(const char *json_str)
     } else if (states && cJSON_IsString(states)) {
         //TODO:
         LOG(LOG_LVL_INFO, "[%s-%d] IoT:%s\r\n", __func__, __LINE__, states->valuestring);
-    } else {
-        goto __exit_err;
     }
+
+    commands = cJSON_GetObjectItem(json, "commands");
+    if (commands && cJSON_IsArray(commands)) {
+        // 从commands数组中取出第一个item
+        cJSON *first_command = cJSON_GetArrayItem(commands, 0);
+        if (first_command && cJSON_IsObject(first_command)) {
+            // 取出parameters对象
+            cJSON *parameters = cJSON_GetObjectItem(first_command, "parameters");
+            if (parameters && cJSON_IsObject(parameters)) {
+                // 取出volume
+                cJSON *volume = cJSON_GetObjectItem(parameters, "volume");
+                if (volume && cJSON_IsNumber(volume)) {
+                    LOG(LOG_LVL_INFO, "[%s-%d] IoT: volume=%d\r\n", __func__, __LINE__, volume->valueint);
+                    smartbot_audio_set_volume(volume->valueint);
+                    send_json_iot_states(g_xz_ctx.hello_rsp.session_id, volume->valueint);
+                }
+            }
+        }
+    } 
 
     cJSON_Delete(json);
     return 0;
@@ -716,7 +757,7 @@ static void audio_send(uint8_t *buf, uint16_t len)
 }
 
 
-int server_if_init(void) {
+static int server_if_init(void) {
     g_xz_ctx.aes.key       = OS_Malloc(AES_KEY_SIZE);
     g_xz_ctx.aes.nonce_cnt = OS_Malloc(AES_NONCE_CNT_SIZE);
     g_xz_ctx.udp.recv_buf  = OS_Malloc(UDP_RECV_BUF_SIZE);
@@ -725,6 +766,7 @@ int server_if_init(void) {
     g_mqtt_cfg.connected_cb    = mqtt_connected_callback;
     g_mqtt_cfg.disconnected_cb = mqtt_disconnected_callback;
     g_mqtt_cfg.incoming_pub_cb = mqtt_incoming_pub_callback;
+    mqtt_client_param_update();
 
     if(OS_OK != OS_QueueCreate(&_msg_queue, _MSG_QUEUE_SIZE, sizeof(_msg_t))) {
         LOG(LOG_LVL_INFO, "_msg_queue OS_QueueCreate failed!\r\n");
@@ -861,6 +903,8 @@ static void server_task_entry(void *params)
                     audio_udp_init(&xz->udp, &xz->hello_rsp);
                     xz->audio.remote_seq = 0;
                     xz->IsAudioChannelOpened = true;
+                    send_json_iot_descriptors(g_xz_ctx.hello_rsp.session_id);
+                    send_json_iot_states(g_xz_ctx.hello_rsp.session_id, 100);
                     xz->state = DEV_STATE_STANDBY;
                     break;
 

@@ -2,6 +2,7 @@
 #define __OTA_ACTIVATE_H__
 
 #include "ln_types.h"
+#include <stdbool.h>
 
 
 typedef struct {
@@ -24,7 +25,14 @@ typedef struct {
     char     act_challenge[40]; 
 } http_post_rsp_t;
 
-extern http_post_rsp_t g_http_post_rsp;
+
+http_post_rsp_t *get_http_post_result(void);
+char *get_act_code(void);
+
+bool  is_device_activated(void);
+int   http_check_version(char *url_str);
+int   ota_activate(char *url);
+
 
 
 #endif /* __OTA_ACTIVATE_H__ */

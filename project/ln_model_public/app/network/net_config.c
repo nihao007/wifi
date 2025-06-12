@@ -5,7 +5,6 @@
 #include "utils/ln_psk_calc.h"
 #include "utils/debug/log.h"
 
-#include "hal/hal_gpio.h"
 #include "osal/osal.h"
 #include "wifi.h"
 #include "cJSON.h"
@@ -13,6 +12,7 @@
 #include "audio/audio_buffer.h"
 #include "usr_ble_app.h"
 #include "wifi_manager.h"
+#include "ota_activate.h"
 
 #define WIFI_AP_CONFIG_ENABLE             (1)
 #define NETCFG_KEY_LONG_PRESS_MS          (5000)
@@ -70,7 +70,7 @@ typedef struct {
 #define NETCFG_MSG_QUEUE_SIZE    (24)
 static OS_Queue_t _msg_queue;
 
-void _msg_queue_send(uint16_t id, uint16_t length, void *msg) {
+static void _msg_queue_send(uint16_t id, uint16_t length, void *msg) {
     ncfg_msg_t _msg;
     _msg.id = id;
     _msg.len = length;
@@ -115,34 +115,6 @@ bool is_net_config_ok(wifi_sta_connect_t *conn_cfg)
     return true;
 }
 
-static void usr_net_config_button_init(void)
-{
-    gpio_init_t_def gpio_init = {
-        .pin = CONFIG_NET_CONFIG_PIN,
-    };
-    hal_gpio_init(CONFIG_NET_CONFIG_PORT, &gpio_init);
-}
-
-static void usr_net_config_button_check(void *parameter)
-{
-    (void)(parameter);
-    static int net_config_gpio_sta = 0;
-    if (hal_gpio_pin_read(CONFIG_NET_CONFIG_PORT, CONFIG_NET_CONFIG_PIN) == 0)
-    {
-        // LOG(LOG_LVL_INFO, "[user] net config pin pressed %d times\r\n", net_config_gpio_sta);
-        net_config_gpio_sta++;
-        if (net_config_gpio_sta >= (NETCFG_KEY_LONG_PRESS_MS / NETCFG_KEY_PRESS_CHECK_MS)) {
-            sysparam_sta_conn_cfg_factory_reset();
-            LOG(LOG_LVL_INFO, "[user] net config start, system reboot...\r\n");
-            ln_chip_reboot();
-            while(1);
-        }
-    }
-    else
-    {
-        net_config_gpio_sta = 0;
-    }
-}
 
 static void ble_send_wifi_ap_list(void)
 {
@@ -234,11 +206,13 @@ void netdev_get_ip_callback(struct netif *nif) {
     _msg_queue_send(NETCFG_ID_WIFI_CONNECTED, 0, NULL);
 }
 
-//TODO:
-// _msg_queue_send(NETCFG_ID_DEV_ACTIVATED, 0, NULL);
-// _msg_queue_send(NETCFG_ID_NO_ACTIVATED, 0, NULL);
-
-
+void device_notify_activation_state(bool is_activated) {
+    if (is_activated) {
+        _msg_queue_send(NETCFG_ID_DEV_ACTIVATED, 0, NULL);
+    } else  {
+        _msg_queue_send(NETCFG_ID_NO_ACTIVATED, 0, NULL);
+    }
+}
 
 void netcfg_app_task_entry(void *params)
 {
@@ -266,10 +240,9 @@ void netcfg_app_task_entry(void *params)
                     break;
                 case NETCFG_ID_NO_ACTIVATED:
                     ble_send_netcfg_state(NETCFG_DEV_NO_ACTIVATED);
-                    ble_send_activation_code("123456");
+                    ble_send_activation_code(get_act_code());
                     break;
                 case NETCFG_ID_SUCCESSFUL:
-                    ble_send_netcfg_state(NETCFG_DEV_ACTIVATED); // TODO: remove
                     ble_send_netcfg_state(NETCFG_SUCCESSFUL);
                     break;
                 
@@ -289,14 +262,8 @@ void netconfig_task_creat(void)
     OS_ThreadCreate(&g_netcfg_app_thread, "netcfg", netcfg_app_task_entry, NULL, OS_PRIORITY_BELOW_NORMAL, _TASK_STACK_SIZE);
 }
 
-void key_service_init(void)
-{
-    usr_net_config_button_init();
-    OS_TimerCreate(&g_net_config_timer, OS_TIMER_PERIODIC, (OS_TimerCallback_t)usr_net_config_button_check, NULL, NETCFG_KEY_PRESS_CHECK_MS);
-    OS_TimerStart(&g_net_config_timer);
-}
 
-uint8_t netcfg_mode = 0;
+static uint8_t netcfg_mode = 0;
 void netconfig_manager(void)
 {
     if (is_net_config_ok(&g_connect)) {
@@ -307,8 +274,6 @@ void netconfig_manager(void)
         ble_app_task_creat();   //BLE task
         netconfig_task_creat(); //net config task
     }
-    
-    key_service_init();
 }
 
 void netconfig_send_successful(void)
@@ -317,3 +282,43 @@ void netconfig_send_successful(void)
         _msg_queue_send(NETCFG_ID_SUCCESSFUL, 0, NULL);
     }
 }
+
+
+#include "hal/hal_gpio.h"
+
+static void usr_net_config_button_init(void)
+{
+    gpio_init_t_def gpio_init = {
+        .pin = GPIO_PIN_9,
+    };
+    hal_gpio_init(GPIOA_BASE, &gpio_init);
+}
+
+static void usr_net_config_button_check(void *parameter)
+{
+    (void)(parameter);
+    static int net_config_gpio_sta = 0;
+    if (hal_gpio_pin_read(GPIOA_BASE, GPIO_PIN_9) == 0)
+    {
+        // LOG(LOG_LVL_INFO, "[user] net config pin pressed %d times\r\n", net_config_gpio_sta);
+        net_config_gpio_sta++;
+        if (net_config_gpio_sta >= (NETCFG_KEY_LONG_PRESS_MS / NETCFG_KEY_PRESS_CHECK_MS)) {
+            sysparam_sta_conn_cfg_factory_reset();
+            LOG(LOG_LVL_INFO, "[user] net config start, system reboot...\r\n");
+            ln_chip_reboot();
+            while(1);
+        }
+    }
+    else
+    {
+        net_config_gpio_sta = 0;
+    }
+}
+
+void key_service_init(void)
+{
+    usr_net_config_button_init();
+    OS_TimerCreate(&g_net_config_timer, OS_TIMER_PERIODIC, (OS_TimerCallback_t)usr_net_config_button_check, NULL, NETCFG_KEY_PRESS_CHECK_MS);
+    OS_TimerStart(&g_net_config_timer);
+}
+

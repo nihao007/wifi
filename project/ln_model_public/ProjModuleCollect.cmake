@@ -240,6 +240,15 @@ set(MULTIBUTTON_SRC
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/modules/MultiButton)
 list(APPEND MODULE_SRC ${MULTIBUTTON_SRC})
 
+###################################  FOTA  #####################################
+set(FOTA_SRC
+    ${COMP_FOTA_DIR}/ota_agent/ota_port.c
+    ${COMP_FOTA_DIR}/ota_agent/ota_image.c
+)
+include_directories(${COMP_FOTA_DIR}/ota_agent)
+include_directories(${COMP_PARTMGR_DIR})
+list(APPEND MODULE_SRC ${FOTA_SRC})
+
 ###################################  MQTT  #####################################
 set(MQTT_SRC
     ${CMAKE_CURRENT_SOURCE_DIR}/mqtt_client/mqtt_client.c

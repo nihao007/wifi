@@ -24,6 +24,11 @@
 #include "smartbot/smartbot.h"
 #include "audio/audio_buffer.h"
 
+#include "ln_cli.h"
+#include "hmac_mgmt.h"
+#include "board_info.h"
+#include "ota_activate.h"
+
 #define PM_DEFAULT_SLEEP_MODE             (ACTIVE)
 #define PM_WIFI_DEFAULT_PS_MODE           (WIFI_NO_POWERSAVE)
 #define WIFI_TEMP_CALIBRATE               (1)
@@ -31,9 +36,9 @@
 #define CONFIG_NET_STATUS_PORT            (GPIOA_BASE)
 #define CONFIG_NET_STATUS_PIN             (GPIO_PIN_11)
 
-#define WIFI_USER_USE_WPA3                (1) /* 0: Not use; 1: Use */
+#define WIFI_USER_USE_WPA3                (0) /* 0: Not use; 1: Use */
 
-#define USR_APP_TASK_STACK_SIZE           (2*1024) //Byte
+#define USR_APP_TASK_STACK_SIZE           (4*1024) //Byte
 
 
 #if WIFI_TEMP_CALIBRATE
@@ -48,46 +53,6 @@ static OS_Timer_t g_net_status_timer;
 static void wifi_init_sta(void);
 static void usr_app_task_entry(void *params);
 static void temp_cal_app_task_entry(void *params);
-
-static uint8_t g_mac_addr[6] = {0x00, 0x50, 0xC2, 0x5E, 0x88, 0x99};
-
-static uint32_t djb_hash_hexdata(const char *input, uint32_t len)
-{
-    uint32_t hash = 5381;
-    int c = *input;
-
-    for (uint32_t i = 0; i < len; i++)
-    {
-        hash = ((hash << 5) + hash) + c; /* hash * 33 + c */
-        input++;
-        c = *input;
-    }
-    return hash;
-}
-
-static void chip_uuid_generate_mac(uint8_t mac[6])
-{
-    uint8_t chip_uid[16] = {0};
-    uint32_t hash = 0;
-    hal_flash_read_unique_id(chip_uid);
-    hash = djb_hash_hexdata((const char *)chip_uid, sizeof(chip_uid));
-    mac[0] = 0x00;
-    mac[1] = 0x50;
-    mac[2] = (uint8_t)((hash) & 0xFF);
-    mac[3] = (uint8_t)((hash >> 8) & 0xFF);
-    mac[4] = (uint8_t)((hash >> 16) & 0xFF);
-    mac[5] = (uint8_t)((hash >> 24) & 0xFF);
-}
-
-uint8_t *get_mac_addr(void)
-{
-    static uint8_t is_generated = 0;
-    if (is_generated == 0) {
-        is_generated = 1;
-        chip_uuid_generate_mac(g_mac_addr);
-    }
-    return g_mac_addr;
-}
 
 
 
@@ -186,11 +151,25 @@ static void usr_app_task_entry(void *params)
     LN_UNUSED(params);
     wifi_manager_init();
     wifi_init_sta();
-    server_if_task_create();
-    smartbot_load_mode();
     ui_button_init();
+    extern void key_service_init(void);
+    key_service_init();
     netconfig_manager();
+    smartbot_load_mode();
     usr_net_status_led_init();
+
+    while(!netdev_got_ip()){
+        OS_MsDelay(100);
+    }
+
+    if (0 != http_check_version(URL_OTA_CHECK_VERSION)) {
+        //TODO: retry http_check_version
+    }
+    if (!is_device_activated()) {
+        ota_activate(URL_OTA_ACTIVATE);
+    }
+
+    server_if_task_create(); //XiaoZhi service
 
     while(1)
     {
@@ -238,9 +217,16 @@ void creat_usr_app_task(void)
         LN_ASSERT(1);
     }
 
+    if (!is_license_key_valid()) 
+    {
+        LOG(LOG_LVL_ERROR, "[APP] license key is invalid, start to activate\r\n");
+        cli_start();
+        return;
+    }
+
     audio_buffer_init();
     smartbot_init();
-
+    
     OS_ThreadCreate(&g_usr_app_thread
         , "UsrAPP"
         , usr_app_task_entry
