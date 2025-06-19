@@ -5,13 +5,13 @@
 extern "C" {
 #endif
 
-#include "smartbot_modes.h"
+#include "smartbot_def.h"
 
-typedef void (*on_btn_event_t)(sbot_mode_event_t);
+typedef void (*on_btn_event_t)(sbot_event_t);
 
 int ui_button_init(void);
-
-int ui_button_awk_register_callback(on_btn_event_t on_event);
+int ui_button_on_awk_event(on_btn_event_t on_event);
+int ui_button_on_netcfg_event(on_btn_event_t on_event);
 
 #ifdef __cplusplus
 }

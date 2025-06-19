@@ -19,10 +19,6 @@
 #define BOARD_CHANNEL   1
 #define BOARD_IP        "192.168.1.11"
 
-//URL
-#define URL_OTA_CHECK_VERSION "https://api.tenclass.net/xiaozhi/ota/"
-#define URL_OTA_ACTIVATE      "https://api.tenclass.net/xiaozhi/ota/"
-
 
 uint8_t *get_mac_addr(void);
 

@@ -7,7 +7,9 @@ extern "C" {
 
 #include <stdint.h>
 
-void uart_aysnc_init(void (*on_recv_callback)(uint8_t *, uint16_t));
+void uart_aysnc_init(void);
+
+void uart_async_on_incoming_data(void (*on_incoming_data)(uint8_t *, uint16_t));
 
 int uart_sync_write(uint8_t *data, uint16_t size);
 

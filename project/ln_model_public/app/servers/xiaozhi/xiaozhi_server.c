@@ -15,10 +15,24 @@
 
 #include "mqtt_client.h"
 #include "cJSON.h"
-#include "net_config.h"
+#include "network_manager.h"
+#include "board_info.h"
 #include "ota_activate.h"
+#include "configuration.h"
+#include "common.h"
+#include "server_interface.h"
 
-typedef struct {
+#define AES_NONCE_CNT_SIZE          (16)
+#define AES_KEY_SIZE                (16)
+#define UDP_RECV_BUF_SIZE           (256)
+
+#define AUDIO_SAMPLE_RATE           (16000)
+#define AUDIO_FRAME_DURATION        (40)
+
+#define SERVER_NETWORK_TIMEOUT      (1500)
+
+typedef struct
+{
     char     session_id[10];
     
     char     udp_ser[18];
@@ -29,131 +43,118 @@ typedef struct {
 
     uint16_t audio_sample;
     uint16_t audio_channel;
-    uint16_t audio_duration;    
-} hello_rsp_t;
+    uint16_t audio_duration;
+}
+hello_rsp_t;
 
-typedef struct {
+typedef struct
+{
     mbedtls_aes_context aes_ctx;
-    uint8_t *nonce_cnt; //（OS_Malloc）16 bytes align 4byte
-    uint8_t *key;       //（OS_Malloc）16 bytes align 4byte
-} aes_param_t;
+    uint8_t nonce_cnt[AES_NONCE_CNT_SIZE];
+    uint8_t key[AES_KEY_SIZE];
+}
+aes_param_t;
 
-typedef struct {
+typedef struct
+{
     uint32_t local_seq;
     uint32_t remote_seq;
     uint32_t timestamp;
-} audio_param_t;
+}
+audio_param_t;
 
-typedef struct {
-    int       socket;
-    uint8_t  *recv_buf; //（OS_Malloc）256 bytes align 4byte
-
+typedef struct
+{
+    int socket;
     struct sockaddr_in _cli;
     struct sockaddr_in _from;
     struct sockaddr_in _to;
-} udp_param_t;
+}
+udp_param_t;
 
-typedef struct {
+typedef enum server_state
+{
+    SERVER_STATE_IDLE,
+    SERVER_STATE_LISTENING,
+    SERVER_STATE_SPEAKING,
+}
+server_state_t;
+
+typedef struct
+{
     hello_rsp_t   hello_rsp;
     aes_param_t   aes;
     audio_param_t audio;
     udp_param_t   udp;
-    bool           is_mqtt_connected;
-    bool           IsAudioChannelOpened; // is_session_valid
-    bool           IsAudioChannelBusy;
-    device_state_t state;
-} xiaozhi_context_t;
-
-xiaozhi_context_t g_xz_ctx = {0};
-#define AES_NONCE_CNT_SIZE  16
-#define AES_KEY_SIZE        16
-#define UDP_RECV_BUF_SIZE   256
-char *pub_topic = "device-server";
-
-#define SERVER_DO_CALL   if (on_state_changed) on_state_changed
-static on_server_state_changed_t on_state_changed;
-
-//11:22:33:44:55:66 JDG Activate device
-//mqtt_client_cfg_t g_mqtt_cfg = {
-//    .hostname  = "mqtt.xiaozhi.me",
-//    .port      = 8883,
-//    .keepalive = 90,
-//    .client_id = "GID_test@@@11_22_33_44_55_66@@@7b94d69a-9808-4c59-9c9b-704333b38aff",
-//    .username  = "eyJpcCI6IjExNi4yMzcuMjI4LjEzMCJ9",
-//    .password  = "QYFk283hq8wp41Bsxbi2Fw+qBGGAIzAE47p+cKhYK1c=",
-//};
-
-// //78:1c:3c:4b:51:78 doit-ai-01-kit WL Activate device
-// mqtt_client_cfg_t g_mqtt_cfg = {
-//     .hostname  = "mqtt.xiaozhi.me",
-//     .port      = 8883,
-//     .keepalive = 90,
-//     .client_id = "GID_test@@@78_1c_3c_4b_51_78@@@7b94d69a-9808-4c59-9c9b-704333b38aff",
-//     .username  = "eyJpcCI6IjExNi4yMzcuMjI4LjEzMCJ9",
-//     .password  = "V98oD/iz2QFBxmgjAhvhzPUCaZ8+9gclxO3ZwmtY1OQ=",
-// };
-
-// //34:cd:b0:b2:49:60 (虾哥 Mini C3 红色)
-// mqtt_client_cfg_t g_mqtt_cfg = {
-//     .hostname  = "mqtt.xiaozhi.me",
-//     .port      = 8883,
-//     .keepalive = 90,
-//     .client_id = "GID_test@@@34_cd_b0_b2_49_60@@@7b94d69a-9808-4c59-9c9b-704333b38aff",
-//     .username  = "eyJpcCI6IjExNi4yMzcuMjI4LjEzMCJ9",
-//     .password  = "H40/lcDh81kWvGphnx8MKwSXKaEf/Y//3sLYYrWA1is=",
-// };
-
-static mqtt_client_cfg_t g_mqtt_cfg = {0};
-static void mqtt_client_param_update(void) {
-    http_post_rsp_t * http_rsp = get_http_post_result();
-
-    g_mqtt_cfg.hostname  = http_rsp->mqtt_endpoint;
-    g_mqtt_cfg.port      = 8883;
-    g_mqtt_cfg.keepalive = 90;
-    g_mqtt_cfg.client_id = http_rsp->mqtt_client_id;
-    g_mqtt_cfg.username  = http_rsp->mqtt_username;
-    g_mqtt_cfg.password  = http_rsp->mqtt_password;
+    server_state_t state;
+    uint32_t is_mqtt_connected  : 1;
+    uint32_t is_session_valid   : 1;
+    uint32_t is_session_creating: 1;
+    uint32_t                    : 30;
 }
+xiaozhi_context_t;
 
-typedef enum {
-    SERVER_CONNECTED,
-    SERVER_DISCONNECTED,
-    SERVER_SESSION_CREATE,
-    SERVER_SESSION_READY,
-    SERVER_SESSION_GOODBYE,
+typedef enum server_event
+{
+    SERVER_EVENT_MQTT_CONNECTED,
+    SERVER_EVENT_MQTT_DISCONNECTED,
+    SERVER_EVENT_SESSION_CREATE,
+    SERVER_EVENT_SESSION_CREATE_TIMEOUT,
+    SERVER_EVENT_SESSION_READY,
+    SERVER_EVENT_SESSION_GOODBYE,
+    SERVER_EVENT_SEND,
+}
+server_event_t;
 
-    SERVER_TTS_START,
-    SERVER_TTS_STOP,
-} server_msg_id_t;
+typedef struct tx_packet
+{
+    bool is_audio;
+    bool is_alloc;
+    const uint8_t *data;
+    uint16_t size;
+}
+tx_packet_t;
 
-
-/******************************************************************************/
-/*                      msg queue                                             */
-/******************************************************************************/
 typedef struct
 {
-    uint16_t  id;
-    uint16_t  len;
-    void     *msg;
-} _msg_t;
-#define _MSG_QUEUE_SIZE    (24)
-static OS_Queue_t _msg_queue;
+    server_event_t event;
+    uint8_t *data;
+    uint16_t size;
+}
+server_message_t;
 
-static void _msg_queue_send(uint16_t id, uint16_t length, void *msg) {
-    _msg_t usr_msg;
-    usr_msg.id = id;
-    usr_msg.len = length;
-    usr_msg.msg = msg;
-    OS_QueueSend(&_msg_queue, &usr_msg, OS_WAIT_FOREVER);
+void mqtt_incoming_pub_callback(char* topic, uint16_t topic_len, char* message, uint16_t message_len);
+static void mqtt_connected_callback(void);
+static void mqtt_disconnected_callback(void);
+
+static mqtt_client_cfg_t g_mqtt_cfg =
+{
+    .connected_cb    = mqtt_connected_callback,
+    .disconnected_cb = mqtt_disconnected_callback,
+    .incoming_pub_cb = mqtt_incoming_pub_callback,
+    .port            = 8883,
+    .keepalive       = 90,
+};
+static xiaozhi_context_t g_xz_ctx = {0};
+static OS_Queue_t q_message, q_tx;
+static OS_Timer_t t_network;
+
+static void (*_on_connected)(bool connected) = NULL;
+static void (*_on_active)(bool active) = NULL;
+static void (*_on_network_error)(const char *message) = NULL;
+static void (*_on_incoming_audio)(const uint8_t *data, uint16_t size) = NULL;
+
+static int server_message_send(server_event_t event, uint8_t *data, uint16_t size)
+{
+    server_message_t msg = { .event = event, .data = data, .size = size, };
+    if (OS_OK != OS_QueueSend(&q_message, &msg, 0)) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] OS_QueueSend event:%d failed\r\n", __func__, __LINE__, event);
+    return 0;
 }
 
-static int _msg_queue_recv(void *msg, uint32_t timeout) {
-    return OS_QueueReceive(&_msg_queue, msg, timeout);
-}
-
-/******************************************************************************/
-/*                      OPUS pack encrypt/decrypt                             */
-/******************************************************************************/
+/**
+ * @addtogroup OPUS pack encrypt/decrypt
+ * @{
+ */
 static int opus_packet_encrypt(aes_param_t *aes, audio_param_t *audio, uint8_t *data_in, uint16_t in_len, uint8_t *buf_out)
 {
     *(uint16_t*)&(aes->nonce_cnt[2])  = htons(in_len);
@@ -208,31 +209,38 @@ static int opus_packet_decrypt(aes_param_t *aes, audio_param_t *audio, uint8_t *
 
     return 0;
 }
+/**
+ * @}
+ */
 
-/******************************************************************************/
-/*                 Send Json message:   Client => Server                      */
-/******************************************************************************/
-static int send_json_hello_req(uint16_t sample_rate, uint8_t frame_duration);
-static int send_json_listen_start(char *session_id, const char *mode);
-static int send_json_listen_stop(char *session_id);
-static int send_json_listen_detect(char *session_id, const char *text);
-static int send_json_abort_speaking(char *session_id, const char *reason);
-
-static int send_json_hello_req(uint16_t sample_rate, uint8_t frame_duration)
+static int _mqtt_send_async(uint8_t *data, uint16_t len, bool is_alloc)
 {
-#define HELLO_STR "{\"type\":\"hello\",\"version\":%d,\"transport\":\"%s\", \
+    tx_packet_t packet = { .data = data, .size = len, .is_alloc = is_alloc };
+    if (!(packet.data)) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] mqtt NULL packet data\r\n", __func__, __LINE__);
+    if (OS_OK != OS_QueueSend(&q_tx, (const void*)&packet, 0))
+    {
+        if (is_alloc) OS_Free(data);
+        LOG(LOG_LVL_ERROR, "[%s-%d] mqtt tx queue post failed\r\n", __func__, __LINE__);
+        return -1;
+    }
+    return server_message_send(SERVER_EVENT_SEND, NULL, 0);
+}
+#define mqtt_send_async(data, len, ...) _mqtt_send_async((uint8_t *)data, len, (true, ##__VA_ARGS__))
+
+/**
+ * @addtogroup Send Json message:   Client => Server
+ * @{
+ */
+static int send_json_hello_req(void)
+{
+#define HELLO_STR "{\"type\":\"hello\",\"version\":3,\"transport\":\"udp\", \
 \"audio_params\":{\"format\":\"opus\",\"sample_rate\":%d,\"channels\":1,\"frame_duration\":%d}, \
 \"features\":{\"consistent_sample_rate\":true}}"
-
-    char *json_str = OS_Malloc(220);
-    if (json_str) {
-        snprintf(json_str, 220, HELLO_STR, 3, "udp", sample_rate, frame_duration); //version: 1, transport: udp, sample_rate: 16000, frame_duration: 40
-        __mqtt_cli_publish((const char*)pub_topic, (const char *)json_str, strlen(json_str), 0, 0);
-        OS_Free(json_str);
-        return 0;
-    }
-    LOG(LOG_LVL_ERROR, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
-    return -1;
+    const int json_len = 220;
+    char *json_str = OS_Malloc(json_len);
+    if (!json_str) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
+    snprintf(json_str, json_len, HELLO_STR, AUDIO_SAMPLE_RATE, AUDIO_FRAME_DURATION);
+    return mqtt_send_async(json_str, strlen(json_str));
 }
 
 static int send_json_iot_descriptors(char *session_id)
@@ -242,126 +250,66 @@ static int send_json_iot_descriptors(char *session_id)
 \"volume\":{\"description\":\"当前音量值\",\"type\":\"number\"}},\
 \"methods\":{\"SetVolume\":{\"description\":\"设置音量\",\
 \"parameters\":{\"volume\":{\"description\":\"0到100之间的整数\",\"type\":\"number\"}}}}}]}"
-
-    char *json_str = OS_Malloc(350);
-    if (json_str) {
-        snprintf(json_str, 350, IOT_STR, session_id);
-        __mqtt_cli_publish((const char*)pub_topic, (const char *)json_str, strlen(json_str), 0, 0);
-        OS_Free(json_str);
-        return 0;
-    }
-    LOG(LOG_LVL_ERROR, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
-    return -1;
+    const int json_len = 350;
+    char *json_str = OS_Malloc(json_len);
+    if (!json_str) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
+    snprintf(json_str, json_len, IOT_STR, session_id);
+    return mqtt_send_async(json_str, strlen(json_str));
 }
 
 static int send_json_iot_states(char *session_id, uint8_t volumn)
 {
 #define IOT_STATE_STR "{\"session_id\":\"%s\",\"type\":\"iot\",\"update\":true,\"states\":[{\"name\":\"Speaker\",\"state\":{\"volume\":%d}}]}"
-
-    char *json_str = OS_Malloc(120);
-    if (json_str) {
-        snprintf(json_str, 120, IOT_STATE_STR, session_id, volumn);
-        __mqtt_cli_publish((const char*)pub_topic, (const char *)json_str, strlen(json_str), 0, 0);
-        OS_Free(json_str);
-        return 0;
-    }
-    LOG(LOG_LVL_ERROR, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
-    return -1;
+    const int json_len = 120;
+    char *json_str = OS_Malloc(json_len);
+    if (!json_str) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
+    snprintf(json_str, json_len, IOT_STATE_STR, session_id, volumn);
+    return mqtt_send_async(json_str, strlen(json_str));
 }
 
 static int send_json_listen_start(char *session_id, const char *mode)
 {
 #define LISTEN_START_STR "{\"session_id\":\"%s\",\"type\":\"listen\",\"state\":\"start\",\"mode\":\"%s\"}"
-
-    char *json_str = OS_Malloc(84);
-    if (json_str) {
-        snprintf(json_str, 84, LISTEN_START_STR, session_id, mode);    
-        __mqtt_cli_publish((const char*)pub_topic, (const char *)json_str, strlen(json_str), 0, 0);
-        OS_Free(json_str);
-        return 0;
-    }
-    LOG(LOG_LVL_ERROR, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
-    return -1;
+    const int json_len = 84;
+    char *json_str = OS_Malloc(json_len);
+    if (!json_str) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
+    snprintf(json_str, json_len, LISTEN_START_STR, session_id, mode);    
+    return mqtt_send_async(json_str, strlen(json_str));
 }
 
 static int send_json_listen_stop(char *session_id)
 {
 #define LISTEN_STOP_STR "{\"session_id\":\"%s\",\"type\":\"listen\",\"state\":\"stop\"}"
-
-    char *json_str = OS_Malloc(64);
-    if (json_str) {
-        snprintf(json_str, 64, LISTEN_STOP_STR, session_id);    
-        __mqtt_cli_publish((const char*)pub_topic, (const char *)json_str, strlen(json_str), 0, 0);
-        OS_Free(json_str);
-        return 0;
-    }
-    LOG(LOG_LVL_ERROR, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
-    return -1;
-}
-
-static int send_json_listen_detect(char *session_id, const char *text)
-{
-#define LISTEN_DETECT_STR "{\"session_id\":\"%s\",\"type\":\"listen\",\"state\":\"detect\",\"text\":\"%s\"}"
-
-    uint16_t text_len = strlen(text);
-    char *json_str = OS_Malloc(84 + text_len);
-    if (json_str) {
-        snprintf(json_str, (84 + text_len), LISTEN_DETECT_STR, session_id, text);    
-        __mqtt_cli_publish((const char*)pub_topic, (const char *)json_str, strlen(json_str), 0, 0);
-        OS_Free(json_str);
-        return 0;
-    }
-    LOG(LOG_LVL_ERROR, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
-    return -1;
+    const int json_len = 64;
+    char *json_str = OS_Malloc(json_len);
+    if (!json_str) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
+    snprintf(json_str, json_len, LISTEN_STOP_STR, session_id);    
+    return mqtt_send_async(json_str, strlen(json_str));
 }
 
 static int send_json_abort_speaking(char *session_id, const char *reason)
 {
 #define LISTEN_ABORT_STR "{\"session_id\":\"%s\",\"type\":\"abort\"}"
 #define LISTEN_ABORT_REASON_STR "{\"session_id\":\"%s\",\"type\":\"abort\",\"reason\":\"%s\"}"
-
-    char *json_str = OS_Malloc(84);
-    if (json_str) {
-        if (reason) {
-            snprintf(json_str, (84), LISTEN_ABORT_REASON_STR, session_id, reason);
-        } else {
-            snprintf(json_str, (84), LISTEN_ABORT_STR, session_id);
-        }
-        __mqtt_cli_publish((const char*)pub_topic, (const char *)json_str, strlen(json_str), 0, 0);
-        OS_Free(json_str);
-        return 0;
+    const int json_len = 60 + strlen(reason);
+    char *json_str = OS_Malloc(json_len);
+    if (!json_str) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
+    if (reason) {
+        snprintf(json_str, json_len, LISTEN_ABORT_REASON_STR, session_id, reason);
+    } else {
+        snprintf(json_str, json_len, LISTEN_ABORT_STR, session_id);
     }
-    LOG(LOG_LVL_ERROR, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
-    return -1;
+    return mqtt_send_async(json_str, strlen(json_str));
 }
 
+/**
+ * @}
+ */
 
-int server_if_listen_start(server_listen_mode_t mode) {
-    const char *mode_str[] = {"auto", "manual", "realtime"};
-    return send_json_listen_start(g_xz_ctx.hello_rsp.session_id, mode_str[mode]);
-}
-
-int server_if_listen_stop(void) {
-    return send_json_listen_stop(g_xz_ctx.hello_rsp.session_id);
-}
-
-int server_if_listen_detect(const char *wake_word) {
-    return send_json_listen_detect(g_xz_ctx.hello_rsp.session_id, (wake_word ? wake_word : ""));
-}
-
-int server_if_send_abort(const char *reason) {
-    if (!server_if_is_audio_channel_opened() || g_xz_ctx.state != DEV_STATE_SPEAKING) return -1;
-    return send_json_abort_speaking(g_xz_ctx.hello_rsp.session_id, reason);
-}
-
-/******************************************************************************/
-/*                 Parse Json message:   Server => Client                     */
-/******************************************************************************/
-static int parse_json_hello_rsp(const char *json_str);
-static int parse_json_tts(const char *json_str);
-static int parse_json_iot(const char *json_str);
-static int parse_json_llm(const char *json_str);
-
+/**
+ * @addtogroup Parse Json message:   Server => Client
+ * @{
+ */
 static int parse_json_hello_rsp(const char *json_str)
 {
     cJSON *json = cJSON_Parse(json_str);
@@ -448,52 +396,6 @@ __exit_err:
     return -1;
 }
 
-static int parse_json_tts(const char *json_str)
-{
-    cJSON *json = cJSON_Parse(json_str);
-    if (!json) {
-        return -1;
-    }
-
-    cJSON *state, *text;
-    cJSON *type = cJSON_GetObjectItem(json, "type");
-    if (!type || !cJSON_IsString(type) || strcmp(type->valuestring, "tts") != 0) {
-        goto __exit_err;
-    }
-    
-    state = cJSON_GetObjectItem(json, "state");
-    if (state && cJSON_IsString(state))
-    {
-        if (strcmp(state->valuestring, "start") == 0) {
-            //TODO:
-            g_xz_ctx.state = DEV_STATE_SPEAKING;
-            _msg_queue_send(SERVER_TTS_START, 0, NULL);
-        } else if(strcmp(state->valuestring, "stop") == 0) {
-            //TODO:
-            g_xz_ctx.state = DEV_STATE_STANDBY;
-            _msg_queue_send(SERVER_TTS_STOP, 0, NULL);
-        } else if(strcmp(state->valuestring, "sentence_start") == 0) {
-            //TODO:
-        } else {        
-            goto __exit_err;
-        }
-    } else {
-        goto __exit_err;
-    }
-
-    text = cJSON_GetObjectItem(json, "text");
-    if (text && cJSON_IsString(text)) {
-        //TODO: LCD display text
-        //LOG(LOG_LVL_INFO, "[%s-%d] TEXT:%s\r\n", __func__, __LINE__, text->valuestring);
-    }
-
-    cJSON_Delete(json);
-    return 0;
-__exit_err:
-    cJSON_Delete(json);
-    return -1;
-}
-
 static int parse_json_iot(const char *json_str)
 {
     cJSON *json = cJSON_Parse(json_str);
@@ -550,73 +452,6 @@ __exit_err:
     return -1;
 }
 
-static int parse_json_llm(const char *json_str)
-{
-    cJSON *json = cJSON_Parse(json_str);
-    if (!json) {
-        return -1;
-    }
-    
-    cJSON *emotion;
-    cJSON *type = cJSON_GetObjectItem(json, "type");
-    if (!type || !cJSON_IsString(type) || strcmp(type->valuestring, "llm") != 0) {
-        goto __exit_err;
-    }
-
-    emotion = cJSON_GetObjectItem(json, "emotion");
-    if (emotion && cJSON_IsString(emotion)) {
-        //TODO: LCD display emotion
-        // LOG(LOG_LVL_INFO, "[%s-%d] LLM emotion:%s\r\n", __func__, __LINE__, emotion->valuestring);
-    } else {
-        goto __exit_err;
-    }
-
-    cJSON_Delete(json);
-    return 0;
-__exit_err:
-    cJSON_Delete(json);
-    return -1;
-}
-
-#if 0
-static int parse_json_goodbye(const char *json_str)
-{
-    cJSON *json = cJSON_Parse(json_str);
-    if (!json) {
-        return -1;
-    }
-   
-    char *curr_session_id = g_xz_ctx.hello_rsp.session_id;
-    cJSON *session_id = cJSON_GetObjectItem(json, "session_id");
-    if (session_id && cJSON_IsString(session_id)) {
-        if (strcmp(session_id->valuestring, curr_session_id) != 0) {
-            LOG(LOG_LVL_INFO, "[%s-%d] Warning!!! goodbye session_id:%s, curr_session_id:%s\r\n", \
-                      __func__, __LINE__, session_id->valuestring, curr_session_id);
-        }
-    } else {
-        LOG(LOG_LVL_INFO, "[%s-%d] Warning!!! paras goodbye error\r\n", __func__, __LINE__);
-    }
-
-    cJSON_Delete(json);
-    return 0;
-}
-#endif
-
-static void print_hello_rsp(hello_rsp_t *hello) {
-    LOG(LOG_LVL_INFO, "hello rsp:\r\n");
-    LOG(LOG_LVL_INFO, "\t session_id    : %s\r\n", hello->session_id);
-    LOG(LOG_LVL_INFO, "\t udp->udp_ser  : %s\r\n", hello->udp_ser);
-    LOG(LOG_LVL_INFO, "\t udp->udp_port : %d\r\n", hello->udp_port);
-    LOG(LOG_LVL_INFO, "\t udp->udp_enc  : %s\r\n", hello->udp_enc);
-    LOG(LOG_LVL_INFO, "\t udp->udp_key  : %s\r\n", hello->udp_key);
-    LOG(LOG_LVL_INFO, "\t udp->udp_nonce: %s\r\n", hello->udp_nonce);
-    LOG(LOG_LVL_INFO, "\t audio_sample: %d, audio_channel: %d, audio_duration: %d\r\n", \
-                     hello->audio_sample, hello->audio_channel, hello->audio_duration);
-}
-
-static void audio_udp_deinit(udp_param_t *udp);
-static void audio_udp_init(udp_param_t *udp, hello_rsp_t *hello_rsp);
-
 static int parse_mqtt_msg(const char *json_str)
 {
     cJSON *json = cJSON_Parse(json_str);
@@ -629,16 +464,10 @@ static int parse_mqtt_msg(const char *json_str)
     {
         if (strcmp(type->valuestring, "hello") == 0) {
             if (0 == parse_json_hello_rsp(json_str)) {
-                print_hello_rsp(&g_xz_ctx.hello_rsp);
-                _msg_queue_send(SERVER_SESSION_READY, 0, NULL);
+                server_message_send(SERVER_EVENT_SESSION_READY, NULL, 0);
             }
-        } else if(strcmp(type->valuestring, "tts") == 0) {
-            parse_json_tts(json_str);
-        } else if(strcmp(type->valuestring, "llm") == 0) {
-            parse_json_llm(json_str);
         } else if(strcmp(type->valuestring, "goodbye") == 0) {
-            //parse_json_goodbye(json_str);
-            _msg_queue_send(SERVER_SESSION_GOODBYE, 0, NULL);
+            server_message_send(SERVER_EVENT_SESSION_GOODBYE, NULL, 0);
         } else if(strcmp(type->valuestring, "iot") == 0) {
             parse_json_iot(json_str);
         } else {
@@ -648,6 +477,10 @@ static int parse_mqtt_msg(const char *json_str)
     cJSON_Delete(json);
     return 0;
 }
+
+/**
+ * @}
+ */
 
 
 /******************************************************************************/
@@ -663,7 +496,7 @@ void mqtt_incoming_pub_callback(char* topic, uint16_t topic_len, char* message, 
         strncpy(message_str, message, message_len);
         message_str[message_len] = '\0';
         
-        LOG(LOG_LVL_INFO, "%s\r\n", message_str);
+        LOG(LOG_LVL_INFO, "[XZ-RECV] %s\r\n", message_str);
         OS_Free(message_str);
     }
 #endif
@@ -672,11 +505,11 @@ void mqtt_incoming_pub_callback(char* topic, uint16_t topic_len, char* message, 
 
 static void mqtt_connected_callback(void) {
     netconfig_send_successful();
-    _msg_queue_send(SERVER_CONNECTED, 0, NULL);
+    server_message_send(SERVER_EVENT_MQTT_CONNECTED, NULL, 0);
 }
 
 static void mqtt_disconnected_callback(void) {
-    _msg_queue_send(SERVER_DISCONNECTED, 0, NULL);
+    server_message_send(SERVER_EVENT_MQTT_DISCONNECTED, NULL, 0);
 }
 
 
@@ -723,7 +556,7 @@ static void audio_udp_deinit(udp_param_t *udp)
     }
 }
 
-static void audio_40ms_80byte_send(uint8_t *buf, uint16_t len)
+static void audio_40ms_80byte_send(const uint8_t *buf, uint16_t len)
 {
     static uint8_t buf_out[100];
     memset(buf_out, 0, sizeof(buf_out));
@@ -735,11 +568,11 @@ static void audio_40ms_80byte_send(uint8_t *buf, uint16_t len)
     if(ret < 0) {
         LOG(LOG_LVL_INFO, "Send data error!\r\n");
     } else {
-        // LOG(LOG_LVL_INFO, "Total %d bytes send!\r\n", send_len);
+        // LOG(LOG_LVL_INFO, "[XZ-SEND] Total %d bytes send!\r\n", send_len);
     }
 }
 
-static void audio_send(uint8_t *buf, uint16_t len)
+static void audio_send(const uint8_t *buf, uint16_t len)
 {
 #define _40MS_BYTES  80
     uint16_t _40ms_cnt = len / _40MS_BYTES; //40ms=> 80byte
@@ -747,220 +580,247 @@ static void audio_send(uint8_t *buf, uint16_t len)
     
     for(uint16_t i = 0; i < _40ms_cnt; i++) {
         audio_40ms_80byte_send((buf + i*80), _40MS_BYTES);
-        //OS_MsDelay(40);
     }
     
     if (remainder > 0) {
         audio_40ms_80byte_send((buf + _40ms_cnt*80), remainder);
-        //OS_MsDelay(35);
     }
 }
 
-
-static int server_if_init(void) {
-    g_xz_ctx.aes.key       = OS_Malloc(AES_KEY_SIZE);
-    g_xz_ctx.aes.nonce_cnt = OS_Malloc(AES_NONCE_CNT_SIZE);
-    g_xz_ctx.udp.recv_buf  = OS_Malloc(UDP_RECV_BUF_SIZE);
+static int server_if_init(void)
+{
+    memset(g_xz_ctx.aes.key, 0, AES_KEY_SIZE);
+    memset(g_xz_ctx.aes.nonce_cnt, 0, AES_NONCE_CNT_SIZE);
     g_xz_ctx.udp.socket    = -1;
-
-    g_mqtt_cfg.connected_cb    = mqtt_connected_callback;
-    g_mqtt_cfg.disconnected_cb = mqtt_disconnected_callback;
-    g_mqtt_cfg.incoming_pub_cb = mqtt_incoming_pub_callback;
-    mqtt_client_param_update();
-
-    if(OS_OK != OS_QueueCreate(&_msg_queue, _MSG_QUEUE_SIZE, sizeof(_msg_t))) {
-        LOG(LOG_LVL_INFO, "_msg_queue OS_QueueCreate failed!\r\n");
-    }
+#if defined(CONFIG_LICENSE_ENABLE) && CONFIG_LICENSE_ENABLE
+    g_mqtt_cfg.hostname        = CFG.mqtt.hostname;
+    g_mqtt_cfg.client_id       = CFG.mqtt.client_id;
+    g_mqtt_cfg.username        = CFG.mqtt.username;
+    g_mqtt_cfg.password        = CFG.mqtt.password;
+#else
+    g_mqtt_cfg.hostname        = "mqtt.xiaozhi.me";
+    g_mqtt_cfg.client_id       = "GID_test@@@78_1c_3c_4b_51_78@@@7b94d69a-9808-4c59-9c9b-704333b38aff";
+    g_mqtt_cfg.username        = "eyJpcCI6IjExNi4yMzcuMjI4LjEzMCJ9";
+    g_mqtt_cfg.password        = "V98oD/iz2QFBxmgjAhvhzPUCaZ8+9gclxO3ZwmtY1OQ=";
+#endif /* CONFIG_LICENSE_ENABLE */
     creat_mqtt_task(&g_mqtt_cfg);
     return 0;
 }
 
-int server_if_is_audio_channel_opened(void) {
-    return (g_xz_ctx.is_mqtt_connected && g_xz_ctx.IsAudioChannelOpened);
-}
-
-// server_if_listen_detect("你好小智");
-
-void server_if_audio_upload_start(void) {
-
-    if (g_xz_ctx.state == DEV_STATE_IDLE)
-    {
-        if (server_if_connect()) {
-            LOG(LOG_LVL_INFO, "Recreate session failed!\r\n");
-            return;
-        }
-    }
-    else if (g_xz_ctx.state == DEV_STATE_STANDBY) {
-        LOG(LOG_LVL_INFO, "g_xz_ctx.state == DEV_STATE_STANDBY\r\n");
-        server_if_listen_start(SERVER_LISTEN_AUTO);
-        g_xz_ctx.state = DEV_STATE_LISTENING;
-    } 
-    else if (g_xz_ctx.state == DEV_STATE_SPEAKING) {
-        LOG(LOG_LVL_INFO, "g_xz_ctx.state == DEV_STATE_SPEAKING\r\n");
-        server_if_send_abort(ABORT_NONE);
-        server_if_listen_start(SERVER_LISTEN_AUTO);
-        g_xz_ctx.state = DEV_STATE_LISTENING;
-    } else {
-        LOG(LOG_LVL_INFO, "g_xz_ctx.state==================\r\n");
-    }
-}
-
-void server_if_audio_upload_stop(void) {
-    if (g_xz_ctx.state == DEV_STATE_LISTENING) {
-        server_if_listen_stop();
-        g_xz_ctx.state = DEV_STATE_STANDBY;
-    }
-}
-
-int server_if_audio_upload_mid(const uint8_t *data, uint16_t len) {   
-    if (!data || !len) {
-        return -1;
-    }
-
-    if (server_if_connect()) {
-        LOG(LOG_LVL_INFO, "Recreate session failed!\r\n");
-        return -1;
-    }
-
-    g_xz_ctx.IsAudioChannelBusy = true;
-    audio_send((uint8_t *)data, len);
-    g_xz_ctx.IsAudioChannelBusy = false;
-    return 0;
-}
-
-int server_if_is_audio_channel_busy(void) {
-    return g_xz_ctx.IsAudioChannelBusy;
-}
-
-int server_if_connect(void)
+static void server_on_network_timeout_callback(void *params)
 {
-    if (server_if_is_audio_channel_opened()) return 0;
-
-    _msg_queue_send(SERVER_SESSION_CREATE, 0, NULL);
-
-    uint16_t timeout = 1500;
-    while (timeout--)  {
-        if (server_if_is_audio_channel_opened()) {
-            LOG(LOG_LVL_INFO, "g_xz_ctx.state == DEV_STATE_IDLE\r\n");
-            server_if_listen_start(SERVER_LISTEN_AUTO);
-            g_xz_ctx.state = DEV_STATE_LISTENING;
-            return 0;
-        }
-        OS_MsDelay(5);
+    (void)(params);
+    if (g_xz_ctx.is_session_creating)
+    {
+        g_xz_ctx.is_session_creating = false;
+        server_message_send(SERVER_EVENT_SESSION_CREATE_TIMEOUT, NULL, 0);
     }
-
-    return -1;
 }
+
+static inline bool server_is_connected(void)
+{
+    return (g_xz_ctx.is_mqtt_connected && g_xz_ctx.is_session_valid);
+}
+
 
 static void server_task_entry(void *params)
 {
     (void)(params);
-    _msg_t ser_msg;
-    uint32_t timeout = 50; //ms
+    server_message_t message;
     xiaozhi_context_t *xz = &g_xz_ctx;
 
-    xz->state = DEV_STATE_STARTING;
     server_if_init();
-    xz->state = DEV_STATE_CONNECTING;
 
     while(1)
     {
-        if(OS_OK == _msg_queue_recv((void *)&ser_msg, timeout))
+        if(OS_OK != OS_QueueReceive(&q_message, &message, OS_WAIT_FOREVER)) continue;
+
+        switch(message.event)
         {
-            switch(ser_msg.id)
+            case SERVER_EVENT_MQTT_CONNECTED:
+                xz->is_mqtt_connected = true;
+                xz->is_session_valid = false;
+                if (_on_connected) _on_connected(true);
+                break;
+            case SERVER_EVENT_MQTT_DISCONNECTED:
+                xz->is_mqtt_connected = false;
+                xz->is_session_valid = false;
+                mbedtls_aes_free(&xz->aes.aes_ctx);
+                audio_udp_deinit(&xz->udp);
+                if (_on_connected) _on_connected(false);
+                break;
+            case SERVER_EVENT_SESSION_GOODBYE:
+                xz->is_session_valid = false;
+                mbedtls_aes_free(&xz->aes.aes_ctx);
+                audio_udp_deinit(&xz->udp);
+                if (_on_active) _on_active(false);
+                break;
+            case SERVER_EVENT_SESSION_CREATE:
+                if (!xz->is_mqtt_connected) BREAK_LOG(LOG_LVL_ERROR, "[XZ] mqtt not connected");
+                if (xz->is_session_valid) BREAK_LOG(LOG_LVL_WARN, "[XZ] session already valid");
+                g_xz_ctx.is_session_creating = true;
+                send_json_hello_req();
+                OS_TimerStart(&t_network);
+                break;
+            case SERVER_EVENT_SESSION_CREATE_TIMEOUT:
+                if (_on_network_error) _on_network_error("Session create timeout");
+                break;
+            case SERVER_EVENT_SESSION_READY:
+                OS_TimerStop(&t_network);
+                g_xz_ctx.is_session_creating = false;
+                if (!xz->is_mqtt_connected) BREAK_LOG(LOG_LVL_ERROR, "[XZ] mqtt not connected");
+                mbedtls_aes_init(&xz->aes.aes_ctx);
+                mbedtls_aes_setkey_enc(&xz->aes.aes_ctx, (const uint8_t*)xz->aes.key, 128);
+                audio_udp_init(&xz->udp, &xz->hello_rsp);
+                xz->audio.remote_seq = 0;
+                xz->is_session_valid = true;
+                send_json_iot_descriptors(g_xz_ctx.hello_rsp.session_id);
+                send_json_iot_states(g_xz_ctx.hello_rsp.session_id, CFG.sbot.volume);
+                if (_on_active) _on_active(true);
+                break;
+            case SERVER_EVENT_SEND:
             {
-                case SERVER_CONNECTED:
-                    xz->is_mqtt_connected = true;
-                    xz->IsAudioChannelOpened = false;
-                    xz->state = DEV_STATE_IDLE;
-                    SERVER_DO_CALL(xz->state);
-                    break;
-
-                case SERVER_DISCONNECTED:
-                    xz->is_mqtt_connected = false;
-                    xz->IsAudioChannelOpened = false;
-                    mbedtls_aes_free(&xz->aes.aes_ctx);
-                    audio_udp_deinit(&xz->udp);
-                    xz->state = DEV_STATE_CONNECTING; //MQTT auto connect
-                    break;
-
-                case SERVER_SESSION_GOODBYE:
-                    xz->IsAudioChannelOpened = false;
-                    xz->state = DEV_STATE_IDLE;
-                    mbedtls_aes_free(&xz->aes.aes_ctx);
-                    audio_udp_deinit(&xz->udp);
-                    break;
-
-                case SERVER_SESSION_CREATE:
-                    if (!xz->IsAudioChannelOpened && xz->is_mqtt_connected) {
-                        send_json_hello_req(AUDIO_SAMPLE_RATE, AUDIO_FRAME_DURATION);
-                    }
-                    break;
-
-                case SERVER_SESSION_READY:
-                    mbedtls_aes_init(&xz->aes.aes_ctx);
-                    mbedtls_aes_setkey_enc(&xz->aes.aes_ctx, (const uint8_t*)xz->aes.key, 128);// 仅需调用一次
-                    audio_udp_init(&xz->udp, &xz->hello_rsp);
-                    xz->audio.remote_seq = 0;
-                    xz->IsAudioChannelOpened = true;
-                    send_json_iot_descriptors(g_xz_ctx.hello_rsp.session_id);
-                    send_json_iot_states(g_xz_ctx.hello_rsp.session_id, 100);
-                    xz->state = DEV_STATE_STANDBY;
-                    break;
-
-                case SERVER_TTS_START:
-                    break;
-
-                case SERVER_TTS_STOP:
-                    break;
-                    
-                default:
-                    break;
+                tx_packet_t packet = {0};
+                if (OS_OK != OS_QueueReceive(&q_tx, &packet, 0)) break;
+                if (!packet.data || !packet.size) break;
+                if (packet.is_audio) {
+                    // LOG(LOG_LVL_INFO, "[XZ-SEND] Audio %p %d bytes\r\n", packet.data, packet.size);
+                    audio_send(packet.data, packet.size);
+                } else {
+                    LOG(LOG_LVL_INFO, "[XZ-SEND] :JSON %s\r\n", (const char *)packet.data);
+                    if (__mqtt_cli_publish("device-server", (const char *)packet.data, packet.size, 0, 0))
+                        LOG(LOG_LVL_ERROR, "[%s-%d] MQTT send failed\r\n", __func__, __LINE__);
+                }
+                if (packet.is_alloc) OS_Free((void *)packet.data);
+                break;
             }
+            default:
+                break;
         }
     }
 }
-
 
 static void udp_rx_task_entry(void *params)
 {
     (void)(params);
     xiaozhi_context_t *xz = &g_xz_ctx;
     socklen_t addr_len = sizeof(struct sockaddr_in);
+    static uint8_t temp_out[UDP_RECV_BUF_SIZE];
+    static uint8_t udp_recv[UDP_RECV_BUF_SIZE];
+
+
+    LOG(LOG_LVL_INFO, "server init heap: %d\r\n", OS_GetFreeHeapSize());
 
     while(1)
     {
-        if (server_if_is_audio_channel_opened() && (xz->udp.socket != -1)) {
-
-            int rcv_size = recvfrom(xz->udp.socket, xz->udp.recv_buf, UDP_RECV_BUF_SIZE, 0, (struct sockaddr*)&xz->udp._from, &addr_len);
-            if(rcv_size > 0) {
+        if (server_is_connected() && (xz->udp.socket != -1))
+        {
+            int rcv_size = recvfrom(xz->udp.socket, udp_recv, UDP_RECV_BUF_SIZE, 0, (struct sockaddr*)&xz->udp._from, &addr_len);
+            if(rcv_size > 0)
+            {
                 // LOG(LOG_LVL_INFO, "udp recv %d bytes.\r\n", rcv_size);
-                static uint8_t temp_out[UDP_RECV_BUF_SIZE];
                 memset(temp_out, 0, sizeof(temp_out));
-                opus_packet_decrypt(&xz->aes, &xz->audio, xz->udp.recv_buf, rcv_size, temp_out);
-                audio_buffer_enqueue(temp_out, (rcv_size - 16));
-                smartbot_audio_play_stream();
-            } else {
+                opus_packet_decrypt(&xz->aes, &xz->audio, udp_recv, rcv_size, temp_out);
+                if (_on_incoming_audio) _on_incoming_audio(temp_out, (rcv_size - 16));
+            }
+            else
+            {
                 OS_MsDelay(20);
                 //LOG(LOG_LVL_INFO, "udp recv error.\r\n");
             }
         }
-
         OS_MsDelay(10);
     }
 }
 
-void server_if_task_create(void) {
+int server_init(void)
+{
     static OS_Thread_t g_ser_task_thread;
-    #define SER_TASK_STACK_SIZE    (2048)
     static OS_Thread_t g_udp_rx_task_thread;
-    #define UDP_RX_TASK_STACK_SIZE (2048)
 
-    OS_ThreadCreate(&g_ser_task_thread, "XZ_Ser", server_task_entry, NULL, OS_PRIORITY_ABOVE_NORMAL, SER_TASK_STACK_SIZE);
-    OS_ThreadCreate(&g_udp_rx_task_thread, "XZ_UDP_RX", udp_rx_task_entry, NULL, OS_PRIORITY_NORMAL, UDP_RX_TASK_STACK_SIZE);
+    LN_ASSERT(OS_OK == OS_QueueCreate(&q_message, 24, sizeof(server_message_t)));
+    LN_ASSERT(OS_OK == OS_QueueCreate(&q_tx, 16, sizeof(tx_packet_t)));
+    LN_ASSERT(OS_OK == OS_TimerCreate(&t_network, OS_TIMER_ONCE, server_on_network_timeout_callback, NULL, SERVER_NETWORK_TIMEOUT));
+
+    LN_ASSERT(OS_OK == OS_ThreadCreate(&g_ser_task_thread
+                        , "XZ_Ser"
+                        , server_task_entry
+                        , NULL
+                        , OS_PRIORITY_ABOVE_NORMAL
+                        , 2*1024)
+    );
+    LN_ASSERT(OS_OK == OS_ThreadCreate(&g_udp_rx_task_thread
+                        , "XZ_UDP_RX"
+                        , udp_rx_task_entry
+                        , NULL
+                        , OS_PRIORITY_NORMAL
+                        , 1024)
+    );
+
+    return 0;
 }
 
-void server_if_register_callback(on_server_state_changed_t cb)
+int server_send_start_listening(void)
 {
-    on_state_changed = cb;
+    #define SERVER_LISTEN_MODE_AUTO         "auto"
+    #define SERVER_LISTEN_MODE_MANUAL       "manual"
+    #define SERVER_LISTEN_MODE_REALTIME     "realtime"
+    if (!server_is_connected()) server_connect();
+    return send_json_listen_start(g_xz_ctx.hello_rsp.session_id, SERVER_LISTEN_MODE_AUTO);
+}
+
+int server_connect(void)
+{
+    if (server_is_connected()) return 0;
+    if (g_xz_ctx.is_session_creating) RETURN_LOG(LOG_LVL_INFO, 0, "[XZ] Session already creating\r\n");
+    return server_message_send(SERVER_EVENT_SESSION_CREATE, NULL, 0);
+}
+
+int server_send_audio(const uint8_t *data, uint16_t len)
+{
+    tx_packet_t packet = {0};
+    if (NULL == data || 0 == len) return -1;
+    if (!server_is_connected()) server_connect();
+    packet.is_audio = true;
+    packet.is_alloc = true;
+    packet.data = data;
+    packet.size = len;
+    if (OS_OK != OS_QueueSend(&q_tx, &packet, 0))
+    {
+        OS_Free((void *)data);
+        RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] Audio queue send failed\r\n", __func__, __LINE__);
+    }
+    return server_message_send(SERVER_EVENT_SEND, NULL, 0);
+}
+
+int server_send_stop_listening(void)
+{
+    if (!server_is_connected()) server_connect();
+    return send_json_listen_stop(g_xz_ctx.hello_rsp.session_id);
+}
+
+int server_send_abort_speaking(const char *reason)
+{
+    if (!server_is_connected()) server_connect();
+    return send_json_abort_speaking(g_xz_ctx.hello_rsp.session_id, reason);
+}
+
+void server_on_connected(void (*cb)(bool connected))
+{
+    _on_connected = cb;
+}
+
+void server_on_active(void (*cb)(bool active))
+{
+    _on_active = cb;
+}
+
+void server_on_network_error(void (*cb)(const char *message))
+{
+    _on_network_error = cb;
+}
+
+void server_on_incoming_audio(void (*cb)(const uint8_t *data, uint16_t size))
+{
+    _on_incoming_audio = cb;
 }

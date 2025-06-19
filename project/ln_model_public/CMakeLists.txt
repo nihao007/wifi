@@ -58,17 +58,16 @@ set(PROJ_ALL_SRC
     app/main.c
     app/usr_app.c
     app/usr_ble_app.c
-    app/ota_activate.c
-    app/ln_cli.c
-    app/hmac_mgmt.c
     app/board_info.c
-    app/smartbot/smartbot_protocol.c
-    app/smartbot/smartbot_modes.c
     app/smartbot/smartbot.c
+    app/smartbot/smartbot_modes.c
+    app/smartbot/smartbot_player.c
+    app/smartbot/smartbot_protocol.c
+    app/servers/xiaozhi/cli_license.c
+    app/servers/xiaozhi/hmac_mgmt.c
+    app/servers/xiaozhi/ota_activate.c
     app/servers/xiaozhi/xiaozhi_server.c
-    # app/network/app_web_server.c
-    # app/network/app_ap_dns.c
-    app/network/net_config.c
+    app/network/network_manager.c
     app/ui/ui_button.c
     app/audio/audio_buffer.c
     bsp/serial_hw.c

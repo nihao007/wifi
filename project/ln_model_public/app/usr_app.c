@@ -1,182 +1,113 @@
-#include "osal/osal.h"
-#include "utils/debug/log.h"
-#include "wifi.h"
-#include "wifi_port.h"
-#include "netif/ethernetif.h"
-#include "wifi_manager.h"
-#include "lwip/tcpip.h"
-#include "drv_adc_measure.h"
-#include "utils/debug/ln_assert.h"
-#include "utils/power_mgmt/ln_pm.h"
+#include "common.h"
+#include "ln882h.h"
 #include "hal/hal_adc.h"
 #include "hal/hal_gpio.h"
-#include "ln_nvds.h"
-#include "ln_wifi_err.h"
-#include "ln_misc.h"
-#include "ln882h.h"
 #include "hal/hal_flash.h"
+#include "drv_adc_measure.h"
+#include "utils/power_mgmt/ln_pm.h"
+#include "ln_nvds.h"
+#include "ln_utils.h"
+#include "wifi.h"
+#include "ui_button.h"
+#include "serial_async.h"
 #include "usr_app.h"
 #include "usr_ble_app.h"
-#include "net_config.h"
-#include "ui_button.h"
+#include "network_manager.h"
+#include "server_interface.h"
+#include "xiaozhi/ota_activate.h"
+#include "smartbot.h"
+#include "configuration.h"
 
-#include "servers/server_interface.h"
-#include "smartbot/smartbot.h"
-#include "audio/audio_buffer.h"
+#define PM_DEFAULT_SLEEP_MODE               (ACTIVE)
 
-#include "ln_cli.h"
-#include "hmac_mgmt.h"
-#include "board_info.h"
-#include "ota_activate.h"
-
-#define PM_DEFAULT_SLEEP_MODE             (ACTIVE)
-#define PM_WIFI_DEFAULT_PS_MODE           (WIFI_NO_POWERSAVE)
-#define WIFI_TEMP_CALIBRATE               (1)
-
-#define CONFIG_NET_STATUS_PORT            (GPIOA_BASE)
-#define CONFIG_NET_STATUS_PIN             (GPIO_PIN_11)
-
-#define WIFI_USER_USE_WPA3                (0) /* 0: Not use; 1: Use */
-
-#define USR_APP_TASK_STACK_SIZE           (4*1024) //Byte
-
-
+#define WIFI_TEMP_CALIBRATE                 (1)
 #if WIFI_TEMP_CALIBRATE
-static OS_Thread_t g_temp_cal_thread;
-#define TEMP_APP_TASK_STACK_SIZE          (4*256) //Byte
+    static OS_Thread_t g_temp_cal_thread;
+    #define TEMP_APP_TASK_STACK_SIZE        (4*256)
 #endif
 
-static OS_Thread_t g_usr_app_thread;
-static OS_Timer_t g_net_status_timer;
+#define CONFIG_NET_STATUS_PORT              (GPIOA_BASE)
+#define CONFIG_NET_STATUS_PIN               (GPIO_PIN_11)
 
-/* declaration */
-static void wifi_init_sta(void);
-static void usr_app_task_entry(void *params);
-static void temp_cal_app_task_entry(void *params);
+struct config CFG;
 
-
-
-static void usr_net_status_led_init(void)
+static void led_net_status_init(void)
 {
-    gpio_init_t_def gpio_init;
-    memset(&gpio_init, 0, sizeof(gpio_init));
-
+    gpio_init_t_def gpio_init = {0};
     gpio_init.dir   = GPIO_OUTPUT;
     gpio_init.pin   = CONFIG_NET_STATUS_PIN;
-    gpio_init.speed = GPIO_HIGH_SPEED;
+    hal_gpio_pin_set(CONFIG_NET_STATUS_PORT, CONFIG_NET_STATUS_PIN);
     hal_gpio_init(CONFIG_NET_STATUS_PORT, &gpio_init);
-
-    OS_TimerStart(&g_net_status_timer);
 }
 
-static void usr_net_status(void *parameter)
+static void _uart_on_incoming_data(uint8_t *data, uint16_t size)
 {
-    LN_UNUSED(parameter);
-    if (!server_if_is_audio_channel_opened())
-    {
-        hal_gpio_pin_set(CONFIG_NET_STATUS_PORT, CONFIG_NET_STATUS_PIN);
-    }
-    else
-    {
-        hal_gpio_pin_reset(CONFIG_NET_STATUS_PORT, CONFIG_NET_STATUS_PIN);
-    }
+    smartbot_proto_input(data, size);
 }
 
-static void wifi_scan_complete_cb(void * arg)
+static int _uart_on_output(uint8_t *data, uint16_t size)
 {
-    LN_UNUSED(arg);
-
-    ln_list_t *list;
-    uint8_t node_count = 0;
-    ap_info_node_t *pnode;
-
-    wifi_manager_ap_list_update_enable(LN_FALSE);
-
-    // 1.get ap info list.
-    wifi_manager_get_ap_list(&list, &node_count);
-
-    // 2.print all ap info in the list.
-    LN_LIST_FOR_EACH_ENTRY(pnode, ap_info_node_t, list,list)
-    {
-/*
-        uint8_t * mac = (uint8_t*)pnode->info.bssid;
-        ap_info_t *ap_info = &pnode->info;
-        LOG(LOG_LVL_INFO, "\tCH=%2d,RSSI= %3d,", ap_info->channel, ap_info->rssi);
-        LOG(LOG_LVL_INFO, "BSSID:[%02X:%02X:%02X:%02X:%02X:%02X],SSID:\"%s\"\r\n", \
-                            mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], ap_info->ssid);
-*/
-    }
-
-    wifi_manager_ap_list_update_enable(LN_TRUE);
+    return uart_sync_write(data, size);
 }
 
-
-static void wifi_init_sta(void)
+static void _ui_button_on_awk_event(sbot_event_t event)
 {
-    sta_ps_mode_t ps_mode = PM_WIFI_DEFAULT_PS_MODE;
-
-    //1. generate mac
-    uint8_t *mac_addr = get_mac_addr();
-
-    //2. net device(lwip)
-    netdev_set_mac_addr(NETIF_IDX_STA, mac_addr);
-    netdev_set_active(NETIF_IDX_STA);
-    netdev_get_ip_cb_set(netdev_get_ip_callback);
-
-    //3. wifi start
-    wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_SCAN_COMPLETE, &wifi_scan_complete_cb);
-    wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_CONNECTED, &wifi_connected_callback);
-    wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_DISCONNECTED, &wifi_disconnected_callback);
-//    wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_CONNECT_FAILED, &wifi_connect_failed_cb);
-#if (WIFI_USER_USE_WPA3 == 1)
-    extern void ln_wpa_sae_enable(void);
-    ln_wpa_sae_enable();
-#endif
-    if(WIFI_ERR_NONE != wifi_sta_start(mac_addr, ps_mode)){
-        LOG(LOG_LVL_ERROR, "[%s]wifi sta start filed!!!\r\n", __func__);
-    }
-    
-    wifi_scan_cfg_t scan_cfg = {
-        .channel   = 0,
-        .scan_type = WIFI_SCAN_TYPE_ACTIVE,
-        .scan_time = 20,
-    };
-    wifi_sta_scan(&scan_cfg);
+    LOG(LOG_LVL_INFO, "[APP] ui_button_on_awk_event: %d\r\n", event);
+    smartbot_on_ui_event(event);
 }
 
-
-
-static void usr_app_task_entry(void *params)
+static void _ui_button_on_netcfg_event(sbot_event_t event)
 {
-    LN_UNUSED(params);
-    wifi_manager_init();
-    wifi_init_sta();
-    ui_button_init();
-    extern void key_service_init(void);
-    key_service_init();
-    netconfig_manager();
-    smartbot_load_mode();
-    usr_net_status_led_init();
+    LOG(LOG_LVL_INFO, "[APP] ui_button_on_netcfg_event: %d\r\n", event);
+    network_manager_clear_config();
+}
 
-    while(!netdev_got_ip()){
-        OS_MsDelay(100);
-    }
+static void _server_on_incoming_audio(const uint8_t *data, uint16_t size)
+{
+    smartbot_audio_play_stream(data, size);
+}
 
-    if (0 != http_check_version(URL_OTA_CHECK_VERSION)) {
-        //TODO: retry http_check_version
-    }
-    if (!is_device_activated()) {
-        ota_activate(URL_OTA_ACTIVATE);
-    }
+static void _server_on_network_error(const char *message)
+{
+    LOG(LOG_LVL_ERROR, "[APP] network error: %s\r\n", message);
+}
 
-    server_if_task_create(); //XiaoZhi service
+static void _server_on_connected(bool connected)
+{
+    if (connected) smartbot_audio_play_local(AUDIO_RES_CONNECTED);
+}
 
-    while(1)
-    {
-        OS_MsDelay(5000);
-        LOG(LOG_LVL_INFO, "[APP] OS_GetFreeHeapSize: %d\r\n", OS_GetFreeHeapSize());
-        audio_buffer_debug();
-    }
+static void _server_on_active(bool active)
+{
+    if (active) hal_gpio_pin_reset(CONFIG_NET_STATUS_PORT, CONFIG_NET_STATUS_PIN);
+    else hal_gpio_pin_set(CONFIG_NET_STATUS_PORT, CONFIG_NET_STATUS_PIN);
+}
+
+static void _ota_activate_on_activated(void)
+{
+    LOG(LOG_LVL_INFO, "[APP] ota activate done\r\n");
+    server_on_incoming_audio(_server_on_incoming_audio);
+    server_on_network_error(_server_on_network_error);
+    server_on_connected(_server_on_connected);
+    server_on_active(_server_on_active);
+    server_init();
+}
+
+static void _network_manager_on_netconfig_start(void)
+{
+    LOG(LOG_LVL_INFO, "[APP] netconfig start\r\n");
+    smartbot_audio_play_local(AUDIO_RES_NETCFG);
+}
+
+static void _network_manager_on_net_connected(void)
+{
+    LOG(LOG_LVL_INFO, "[APP] netconfig connected\r\n");
+#if defined(CONFIG_LICENSE_ENABLE) && CONFIG_LICENSE_ENABLE
+    ota_activate_on_activated(_ota_activate_on_activated);
+    ota_activate_init();
+#else
+    _ota_activate_on_activated();
+#endif /* CONFIG_LICENSE_ENABLE */
 }
 
 static void temp_cal_app_task_entry(void *params)
@@ -198,7 +129,7 @@ static void temp_cal_app_task_entry(void *params)
     while (1)
     {
         OS_MsDelay(1000);
-
+        LOG(LOG_LVL_INFO, "[APP] Free Heap: %d\r\n", OS_GetFreeHeapSize());
         adc_val = drv_adc_read(ADC_CH0);
         wifi_do_temp_cal_period(adc_val);
     }
@@ -213,27 +144,28 @@ void creat_usr_app_task(void)
                                             CLK_G_UART1 | CLK_G_UART2 | CLK_G_WDT | CLK_G_TIM1 | CLK_G_TIM2 | CLK_G_MAC | CLK_G_DMA | CLK_G_RF | CLK_G_ADV_TIMER| CLK_G_TRNG);
     }
 
-    if(OS_OK != OS_TimerCreate(&g_net_status_timer, OS_TIMER_PERIODIC, (OS_TimerCallback_t)usr_net_status, NULL, 1000)) {
-        LN_ASSERT(1);
-    }
+#if defined(CONFIG_LICENSE_ENABLE) && CONFIG_LICENSE_ENABLE
+#if defined(CONFIG_LICENSE_ERASE) && CONFIG_LICENSE_ERASE
+    hal_flash_security_area_erase(0);
+#endif /* CONFIG_LICENSE_ERASE */
+    if (!cli_license_check()) return;
+#endif /* CONFIG_LICENSE_ENABLE */
 
-    if (!is_license_key_valid()) 
-    {
-        LOG(LOG_LVL_ERROR, "[APP] license key is invalid, start to activate\r\n");
-        cli_start();
-        return;
-    }
+    led_net_status_init();
 
-    audio_buffer_init();
+    uart_async_on_incoming_data(_uart_on_incoming_data);
+    uart_aysnc_init();
+
+    smartbot_on_output(_uart_on_output);
     smartbot_init();
-    
-    OS_ThreadCreate(&g_usr_app_thread
-        , "UsrAPP"
-        , usr_app_task_entry
-        , NULL
-        , OS_PRIORITY_LOW
-        , USR_APP_TASK_STACK_SIZE
-    );
+
+    ui_button_on_awk_event(_ui_button_on_awk_event);
+    ui_button_on_netcfg_event(_ui_button_on_netcfg_event);
+    ui_button_init();
+
+    network_manager_on_netconfig_start(_network_manager_on_netconfig_start);
+    network_manager_on_net_connected(_network_manager_on_net_connected);
+    network_manager_init();
 
 #if  WIFI_TEMP_CALIBRATE
     OS_ThreadCreate(&g_temp_cal_thread

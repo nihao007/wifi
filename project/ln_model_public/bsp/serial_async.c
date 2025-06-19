@@ -63,7 +63,7 @@ static ln_uart_t ln_uart_insts[] =
 #endif
 };
 
-static void (*on_recv)(uint8_t *data, uint16_t size);
+static void (*_on_incoming_data)(uint8_t *data, uint16_t size);
 
 static void uart_aysc_init_instance(ln_uart_t *ln_uart)
 {
@@ -152,9 +152,9 @@ static inline void uart_aysnc_rx_indicate(ln_uart_t *ln_uart, int type)
             break;
     }
 
-    if (on_recv && size)
+    if (_on_incoming_data && size)
     {
-        on_recv(data, size);
+        _on_incoming_data(data, size);
     }
 }
 
@@ -195,7 +195,7 @@ static inline void dma_irq_handler(ln_uart_t *ln_uart)
     }
 }
 
-void uart_aysnc_init(void (*on_recv_callback)(uint8_t *, uint16_t))
+void uart_aysnc_init(void)
 {
     for (unsigned int i = 0; i < sizeof(ln_uart_insts) / sizeof(ln_uart_insts[0]); ++i)
     {
@@ -203,9 +203,12 @@ void uart_aysnc_init(void (*on_recv_callback)(uint8_t *, uint16_t))
         uart_async_init_dma(&ln_uart_insts[i]);
     }
 
-    on_recv = on_recv_callback;
-
     LOG(LOG_LVL_INFO, "uart init done\r\n");
+}
+
+void uart_async_on_incoming_data(void (*on_incoming_data)(uint8_t *, uint16_t))
+{
+    _on_incoming_data = on_incoming_data;
 }
 
 int uart_sync_write(uint8_t *data, uint16_t size)

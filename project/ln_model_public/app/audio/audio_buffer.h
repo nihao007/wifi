@@ -7,7 +7,7 @@ extern "C" {
 
 #include <stdint.h>
 
-#define AUDIO_POOL_BLOCK_COUNT  (100)
+#define AUDIO_POOL_BLOCK_COUNT  (30)
 #define AUDIO_POOL_BLOCK_SIZE   (256)
 
 int audio_buffer_init(void);

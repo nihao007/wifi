@@ -1,4 +1,8 @@
 #include "hal/hal_flash.h"
+#include "flash_partition_table.h"
+#include "ota_image.h"
+#include "ota_port.h"
+#include "osal/osal.h"
 #include "board_info.h"
 
 /*****************************************************************************/
@@ -46,10 +50,6 @@ uint8_t *get_mac_addr(void)
 /******************************************************************************/
 /*                    Generat device-id/client-id                             */
 /******************************************************************************/
-#include "ota_image.h"
-#include "ota_port.h"
-#include "flash_partition_table.h"
-#include "osal/osal.h"
 
 char *get_device_id_str(void) {
     static char device_id_str[20] = {0};

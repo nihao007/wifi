@@ -1,5 +1,3 @@
-#include "ln_cli.h"
-
 #include <stdarg.h>
 #include <stdbool.h>
 #include "ln_types.h"
@@ -13,11 +11,10 @@
 #include "proj_config.h"
 #include "osal/osal.h"
 #include "hal/hal_gpio.h"
-// #include "serial/serial.h"
 #include "serial_async.h"
 #include "wifi.h"
 #include "wifi_port.h"
-#include "hmac_mgmt.h"
+#include "xiaozhi/hmac_mgmt.h"
 #include "board_info.h"
 
 #define ATE_CMD_FOUND                (0)
@@ -25,16 +22,13 @@
 #define ATE_CMD_PRINT(fmt, ...)      ln_ty_ate_printf(fmt, ##__VA_ARGS__)
 
 static uint8_t at_cmd_echo_en = 1; 
-
-// static Serial_t       g_at_serial;
-// static OS_Semaphore_t g_uart_rx_sem;
 static OS_Queue_t g_uart_rx_queue;
 
 #define LN_AT_PRINTF_BUF_SIZE   (128)
-static char s_at_log_buff[LN_AT_PRINTF_BUF_SIZE] = {0,};
+static char *s_at_log_buff = NULL;
 
 #define LN_CMD_LINE_BUF_SIZE    (128)
-static uint8_t sg_ate_cli_cmd_buff[LN_CMD_LINE_BUF_SIZE] = {0,};
+static uint8_t *sg_ate_cli_cmd_buff = NULL;
 
 typedef struct cmd_tbl_s
 {
@@ -189,8 +183,13 @@ static bool num_key_parse(char * cmd_str)
         ser_num[32] = '\0';
         lic_key += 3;
         lic_key[32] = '\0';
-        ln_set_serial_number(ser_num);
-        ln_set_license_key(lic_key);
+
+        if (!is_license_key_valid()) {
+            ln_set_serial_number(ser_num);
+            ln_set_license_key(lic_key);
+        } else {
+            LOG(LOG_LVL_ERROR, "License key already exists in OTP!!!\r\n");
+        }
     }
     else if (strstr(cmd_str, "?") != NULL)
     {
@@ -371,8 +370,6 @@ static void ate_cli_thr_entry(void *arg)
     uint8_t ch;
     uint16_t counter = 0;
 
-    // Serial_t *port = (Serial_t *)arg;
-
     LOG(LOG_LVL_INFO, "[%s:%d] start\r\n", __func__, __LINE__);
 
     while(1)
@@ -403,7 +400,7 @@ static void ate_cli_thr_entry(void *arg)
                         }
 
                         counter = 0;
-                        memset(sg_ate_cli_cmd_buff, 0x0, sizeof(sg_ate_cli_cmd_buff));
+                        memset(sg_ate_cli_cmd_buff, 0x0, LN_CMD_LINE_BUF_SIZE);
                     }
                 }
             }
@@ -416,8 +413,7 @@ static size_t ln_at_vprintf(const char *format, va_list args)
     uint32_t len = 0;
     int      ret = 0;
 
-    len = vsnprintf(s_at_log_buff, sizeof(s_at_log_buff), format, args);
-    // ret = serial_write(&g_at_serial, (const void *)s_at_log_buff, len);
+    len = vsnprintf(s_at_log_buff, LN_AT_PRINTF_BUF_SIZE, format, args);
     ret = uart_sync_write((uint8_t *)s_at_log_buff, len);
     return ret;
 }
@@ -430,56 +426,31 @@ void ln_ty_ate_printf(const char *format, ...)
     va_end(args);
 }
 
-static void ln_serial_rx_callbcak(uint8_t *data, uint16_t size) {
+static void ln_serial_rx_callbcak(uint8_t *data, uint16_t size)
+{
     uart_blob_t blob = {.data = data, .size = size};
     OS_QueueSend(&g_uart_rx_queue, &blob, 0);
 }
 
-int ate_init(void)
+int cli_license_check(void)
 {
-#define ATE_CLI_BAUDRATE         (115200)
-#define ATE_CLI_THR_PRI          OS_PRIORITY_NORMAL
-#define ATE_CLI_THR_STACK_SIZE   (4*512)
-
     static OS_Thread_t ate_cli_thr = { 0 };
+
+    if (is_license_key_valid()) return -1;
+
+    LOG(LOG_LVL_INFO, "[%s:%d] license key is invalid, start to activate\r\n", __func__, __LINE__);
 
     wlib_pvtcmd_output_cb_set(ln_at_vprintf);
 
-    // Serial_t *fd = NULL;
-    // fd = &g_at_serial;
+    s_at_log_buff = (char *)OS_Malloc(LN_AT_PRINTF_BUF_SIZE);
+    LN_ASSERT(s_at_log_buff);
+    sg_ate_cli_cmd_buff = (uint8_t *)OS_Malloc(LN_CMD_LINE_BUF_SIZE);
+    LN_ASSERT(sg_ate_cli_cmd_buff);
 
-    // /* serial init */
-    // serial_init(fd, SER_PORT_UART1, ATE_CLI_BAUDRATE, ln_serial_rx_callbcak);
-    uart_aysnc_init(ln_serial_rx_callbcak);
-    /* semaphore init */
-    if (0 != OS_QueueCreate(&g_uart_rx_queue, 16, sizeof(uart_blob_t))) {
-        return -1;
-    }
+    uart_aysnc_init();
+    uart_async_on_incoming_data(ln_serial_rx_callbcak);
 
-    /* CLI task init */
-    if (0 != OS_ThreadCreate(&ate_cli_thr, "cli", ate_cli_thr_entry, NULL, ATE_CLI_THR_PRI, ATE_CLI_THR_STACK_SIZE)) {
-        return -1;
-    }
-
+    LN_ASSERT(0 != OS_QueueCreate(&g_uart_rx_queue, 16, sizeof(uart_blob_t)));
+    LN_ASSERT(0 != OS_ThreadCreate(&ate_cli_thr, "cli", ate_cli_thr_entry, NULL, OS_PRIORITY_NORMAL, 4*512));
     return 0;
 }
-
-bool wifi_module_test_ok_already(void)
-{
-    uint8_t result = 0; 
-    ln_nvds_get_ate_result(&result);
-
-    // ('S'=ate_successful, 'F'=ate_failed, others = not test!!!)
-    if ('S' == result) {
-        return true;
-    } else {
-        return false;  
-    }
-}
-
-int cli_start(void)
-{
-    ate_init();
-    return 0;
-}
-

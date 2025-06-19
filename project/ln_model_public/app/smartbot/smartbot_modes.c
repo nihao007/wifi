@@ -1,7 +1,7 @@
-#include "smartbot_modes.h"
 #include "system_parameter.h"
-#include "ui_button.h"
-#include "debug/log.h"
+#include "smartbot_def.h"
+#include "smartbot_modes.h"
+#include "smartbot_protocol.h"
 
 #define SBOT_MODE_KEY   ((const char *)"50_sbot_mode")
 
@@ -12,23 +12,21 @@ static uint8_t _this_mode_index = 0;
 
 static void on_mode_conv_selected(sbot_mode_t *mode_inst)
 {
-    smartbot_set_offline_config(SBOT_OFFLINE_SUBCMD_MIC, mode_inst->mic);
-    smartbot_set_offline_config(SBOT_OFFLINE_SUBCMD_WAKEUP, mode_inst->awk);
-    smartbot_set_offline_config(SBOT_OFFLINE_SUBCMD_VAD, mode_inst->vad);
-
-    ui_button_awk_register_callback(mode_inst->on_ui_event);
+    sbot_set_vad_onoff_or_threshold(mode_inst->vad);
+    sbot_set_awk_onoff(mode_inst->awk);
+    sbot_set_mic_onoff(mode_inst->mic);
     sysparam_store(SBOT_MODE_KEY, (const void *)&_this_mode_index, sizeof(_this_mode_index));
 }
 
 /* -------------------------- vad conversation mode ------------------------- */
 
-static void on_vad_conv_ui_event(sbot_mode_event_t event)
+static void on_vad_conv_ui_event(sbot_event_t event)
 {
     switch (event)
     {
-        case SBOT_MEVT_BTN_DOUBLE_CLICK:
+        case SBOT_EVENT_BTN_DOUBLE_CLICK:
         {
-            SBOT_MODE_EVT_CALL(SBOT_MEVT_CONV_MODE_SWITCH);
+            SBOT_MODE_EVT_CALL(SBOT_EVENT_SWITCH_MODE);
             break;
         }
 
@@ -43,31 +41,31 @@ static sbot_mode_t sbot_mode_vad_conv =
     .awk = 1,
     .mic = 0,
     .on_ui_event = on_vad_conv_ui_event,
-    .res = SBOT_AUDIO_RES_MODE_VAD_CONV,
+    .res = AUDIO_RES_MODE_VAD,
     .on_selected = on_mode_conv_selected,
 };
 
 /* ----------------------- longpress conversation mode ---------------------- */
 
-static void on_longpress_conv_ui_event(sbot_mode_event_t event)
+static void on_longpress_conv_ui_event(sbot_event_t event)
 {
     switch (event)
     {
-        case SBOT_MEVT_BTN_DOUBLE_CLICK:
+        case SBOT_EVENT_BTN_DOUBLE_CLICK:
         {
-            SBOT_MODE_EVT_CALL(SBOT_MEVT_CONV_MODE_SWITCH);
+            SBOT_MODE_EVT_CALL(SBOT_EVENT_SWITCH_MODE);
             break;
         }
 
-        case SBOT_MEVT_BTN_LONGPRESS:
+        case SBOT_EVENT_BTN_LONGPRESS:
         {
-            SBOT_MODE_EVT_CALL(SBOT_MEVT_CONV_START);
+            SBOT_MODE_EVT_CALL(SBOT_EVENT_EXTERNAL_WAKEUP);
             break;
         }
 
-        case SBOT_MEVT_BTN_RELEASE:
+        case SBOT_EVENT_BTN_RELEASE:
         {
-            SBOT_MODE_EVT_CALL(SBOT_MEVT_CONV_STOP);
+            SBOT_MODE_EVT_CALL(SBOT_EVENT_EXTERNAL_SHUTDOWN);
             break;
         }
 
@@ -79,13 +77,13 @@ static void on_longpress_conv_ui_event(sbot_mode_event_t event)
 static void on_longpress_conv_start(sbot_mode_t *mode_inst)
 {
     (void)mode_inst;
-    smartbot_set_offline_config(SBOT_OFFLINE_SUBCMD_MIC, 1);
+    sbot_set_mic_onoff(1);
 }
 
 static void on_longpress_conv_stop(sbot_mode_t *mode_inst)
 {
     (void)mode_inst;
-    smartbot_set_offline_config(SBOT_OFFLINE_SUBCMD_MIC, 0);
+    sbot_set_mic_onoff(0);
 }
 
 static sbot_mode_t sbot_mode_longprss_conv =
@@ -94,7 +92,7 @@ static sbot_mode_t sbot_mode_longprss_conv =
     .awk = 0,
     .mic = 0,
     .on_ui_event = on_longpress_conv_ui_event,
-    .res = SBOT_AUDIO_RES_MODE_LONGPRSS_CONV,
+    .res = AUDIO_RES_MODE_LONGPRESS,
     .on_selected = on_mode_conv_selected,
     .on_conv_start = on_longpress_conv_start,
     .on_conv_stop = on_longpress_conv_stop,
@@ -102,19 +100,19 @@ static sbot_mode_t sbot_mode_longprss_conv =
 
 /* ------------------------- click conversation mode ------------------------ */
 
-static void on_click_conv_ui_event(sbot_mode_event_t event)
+static void on_click_conv_ui_event(sbot_event_t event)
 {
     switch (event)
     {
-        case SBOT_MEVT_BTN_DOUBLE_CLICK:
+        case SBOT_EVENT_BTN_DOUBLE_CLICK:
         {
-            SBOT_MODE_EVT_CALL(SBOT_MEVT_CONV_MODE_SWITCH);
+            SBOT_MODE_EVT_CALL(SBOT_EVENT_SWITCH_MODE);
             break;
         }
 
-        case SBOT_MEVT_BTN_SINGLE_CLICK:
+        case SBOT_EVENT_BTN_SINGLE_CLICK:
         {
-            SBOT_MODE_EVT_CALL(SBOT_MEVT_CONV_START);
+            SBOT_MODE_EVT_CALL(SBOT_EVENT_EXTERNAL_WAKEUP);
             break;
         }
 
@@ -126,13 +124,13 @@ static void on_click_conv_ui_event(sbot_mode_event_t event)
 static void on_click_conv_start(sbot_mode_t *mode_inst)
 {
     (void)mode_inst;
-    smartbot_set_offline_config(SBOT_OFFLINE_SUBCMD_MIC, 1);
+    sbot_set_mic_onoff(1);
 }
 
 static void on_click_mic_stop(sbot_mode_t *mode_inst)
 {
     (void)mode_inst;
-    smartbot_set_offline_config(SBOT_OFFLINE_SUBCMD_MIC, 0);
+    sbot_set_mic_onoff(0);
 }
 
 static sbot_mode_t sbot_mode_click_conv =
@@ -141,7 +139,7 @@ static sbot_mode_t sbot_mode_click_conv =
     .awk = 0,
     .mic = 0,
     .on_ui_event = on_click_conv_ui_event,
-    .res = SBOT_AUDIO_RES_MODE_CLICK_CONV,
+    .res = AUDIO_RES_MODE_CLICK,
     .on_selected = on_mode_conv_selected,
     .on_conv_start = on_click_conv_start,
     .on_mic_stop = on_click_mic_stop,
@@ -149,13 +147,13 @@ static sbot_mode_t sbot_mode_click_conv =
 
 /* -------------------------- kws conversation mode ------------------------- */
 
-static void on_kws_conv_ui_event(sbot_mode_event_t event)
+static void on_kws_conv_ui_event(sbot_event_t event)
 {
     switch (event)
     {
-        case SBOT_MEVT_BTN_DOUBLE_CLICK:
+        case SBOT_EVENT_BTN_DOUBLE_CLICK:
         {
-            SBOT_MODE_EVT_CALL(SBOT_MEVT_CONV_MODE_SWITCH);
+            SBOT_MODE_EVT_CALL(SBOT_EVENT_SWITCH_MODE);
             break;
         }
 
@@ -167,8 +165,8 @@ static void on_kws_conv_ui_event(sbot_mode_event_t event)
 static void on_awk_mic_stop(sbot_mode_t *mode_inst)
 {
     (void)mode_inst;
-    smartbot_set_offline_config(SBOT_OFFLINE_SUBCMD_MIC, 0);
-    smartbot_set_offline_config(SBOT_OFFLINE_SUBCMD_RESET_TMO, 1);
+    sbot_set_mic_onoff(0);
+    sbot_set_deactivate();
 }
 
 static sbot_mode_t sbot_mode_awk_conv =
@@ -177,7 +175,7 @@ static sbot_mode_t sbot_mode_awk_conv =
     .awk = 1,
     .mic = 0,
     .on_ui_event = on_kws_conv_ui_event,
-    .res = SBOT_AUDIO_RES_MODE_AWK_CONV,
+    .res = AUDIO_RES_MODE_AWK,
     .on_selected = on_mode_conv_selected,
     .on_mic_stop = on_awk_mic_stop,
 };
@@ -207,6 +205,11 @@ void sbot_mode_switch(void)
 sbot_mode_t *sbot_mode_get(void)
 {
     return _this_mode;
+}
+
+void sbot_mode_on_event(sbot_event_t event)
+{
+    if (_this_mode->on_ui_event) _this_mode->on_ui_event(event);
 }
 
 void sbot_mode_load(void)

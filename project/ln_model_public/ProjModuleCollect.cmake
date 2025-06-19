@@ -100,6 +100,7 @@ set(UTILS_SRC
     ${COMP_UTILS_DIR}/fifo/fifobuf.c
     ${COMP_UTILS_DIR}/reboot_trace/reboot_trace.c
     ${COMP_UTILS_DIR}/runtime/runtime.c
+    ${COMP_UTILS_DIR}/setting/setting.c
     ${COMP_UTILS_DIR}/power_mgmt/ln_pm.c
 
     ${COMP_UTILS_DIR}/ln_psk_calc.c
@@ -119,6 +120,7 @@ set(UTILS_SRC
 
 include_directories(${COMP_UTILS_DIR})
 include_directories(${COMP_UTILS_DIR}/runtime)
+include_directories(${COMP_UTILS_DIR}/setting)
 include_directories(${COMP_UTILS_DIR}/reboot_trace)
 include_directories(${COMP_UTILS_DIR}/fifo)
 include_directories(${COMP_UTILS_DIR}/debug)

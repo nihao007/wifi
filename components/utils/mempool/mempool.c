@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <assert.h>
+#include <osal.h>
 #include <ln_utils.h>
 #include "mempool.h"
 
@@ -31,7 +32,7 @@ mempool_t *mempool_create(uint32_t block_count, uint32_t block_size)
     assert(block_count > 0 && block_size > 0);
 
     /* allocate object */
-    mp = (mempool_t *)malloc(sizeof(mempool_t));
+    mp = (mempool_t *)OS_Malloc(sizeof(mempool_t));
     /* allocate object failed */
     if (mp == NULL)
         return NULL;
@@ -42,11 +43,11 @@ mempool_t *mempool_create(uint32_t block_count, uint32_t block_size)
     mp->size       = (block_size + sizeof(uint8_t *)) * block_count;
 
     /* allocate memory */
-    mp->start_address = malloc(mp->size);
+    mp->start_address = OS_Malloc(mp->size);
     if (mp->start_address == NULL)
     {
         /* no memory, delete memory pool object */
-        free(mp);
+        OS_Free(mp);
 
         return NULL;
     }
@@ -84,10 +85,10 @@ int mempool_delete(mempool_t *mp)
     assert(mp != NULL);
 
     /* release allocated room */
-    free(mp->start_address);
+    OS_Free(mp->start_address);
 
     /* detach object */
-    free(mp);
+    OS_Free(mp);
 
     return 0;
 }

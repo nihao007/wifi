@@ -947,7 +947,6 @@ int __mqtt_cli_publish(const char* topic_filter, const char *data, int len, int 
         publish_packets.pubInfo.payloadLength   = strlen(data);
 
         returnStatus = publishToTopic( &g_mqttContext, &publish_packets);
-        LOG(LOG_LVL_INFO, "__mqtt_cli_publish() topic:[%s], qos=%d, retain=%d, playload:[%s]\r\n", topic_filter, qos, retain, data);
 //        LOG(LOG_LVL_INFO, "__mqtt_cli_publish() topic:[%s], qos=%d, retain=%d returnStatus=%d\r\n", topic_filter, qos, retain, returnStatus);
 
         if (returnStatus != EXIT_SUCCESS) {

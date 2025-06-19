@@ -23,7 +23,7 @@
 #include "ln_ble_smp.h"
 #include "usr_ble_app.h"
 #include "ln_ble_app_default_cfg.h"
-#include "net_config.h"
+#include "network_manager.h"
 #include "cJSON.h"
 
 extern uint8_t *get_mac_addr(void);
