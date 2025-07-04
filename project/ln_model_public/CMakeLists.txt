@@ -71,7 +71,7 @@ set(PROJ_ALL_SRC
     app/ui/ui_button.c
     app/audio/audio_buffer.c
     bsp/serial_hw.c
-    bsp/serial_async.c
+    bsp/serial_async_tim.c
     bsp/drv_adc_measure.c
     startup/startup_${CHIP_SERIAL}_gcc.c
     ${MODULE_SRC}

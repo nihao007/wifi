@@ -11,10 +11,10 @@
 #define SBOT_FRAME_VER_REQ          (0x00)
 #define SBOT_FRAME_VER_RESP         (0x03)
 
-#define SBOT_RESEND_INTERVAL_MS     (40)
+#define SBOT_RESEND_INTERVAL_MS     (80)
 #define SBOT_TIMEOUT_INTERVAL_MS    (500)
 
-#define SBOT_FRAME_SIZE_MAX         (128)
+#define SBOT_FRAME_SIZE_MAX         (96)
 #define SBOT_FRAME_SIZE(size)       (sizeof(sbot_frame_t) + size)
 #define SBOT_VERIFY(expr, ret)      do { if (!(expr)) return ret; } while (0)
 
@@ -117,7 +117,7 @@ static OS_Thread_t task_proto;
 static OS_Queue_t q_message;
 /* ringbuffer for serial rx */
 static ringbuffer_t rfifo_serial_rx;
-static uint8_t fifo_serial_buf[SBOT_FRAME_SIZE_MAX * 2] = {0};
+static uint8_t fifo_serial_buf[SBOT_FRAME_SIZE_MAX * 4] = {0};
 
 static OS_Queue_t q_frame_tx;
 static OS_Timer_t t_resend, t_timeout;
@@ -286,7 +286,10 @@ static void sbot_subcmd_process(sbot_frame_t *frame)
                     uint16_t size = frame->length - sizeof(struct sbot_cmd_mic_data);
                     uint8_t *tmp = (uint8_t *)OS_Malloc(size);
                     int ret;
-                    if (NULL == tmp) BREAK_LOG(LOG_LVL_ERROR, "[SBOT] SmartBot audio input malloc failed\r\n");
+                    if (NULL == tmp) {
+                        LOG(LOG_LVL_ERROR, "[SBOT] SmartBot audio input malloc failed\r\n");
+                        break;
+                    }
                     memcpy(tmp, mic_data->data, size);
                     ret = _on_event(SBOT_EVENT_AUDIO_INPUT, tmp, size);
                     if (ret) OS_Free(tmp);
@@ -441,7 +444,10 @@ static void sbot_proto_task_entry(void *arg)
             case SBOT_PROTO_EVENT_TIMEOUT:
             case SBOT_PROTO_EVENT_RESEND:
                 /* re-send the frame */
-                if (NULL == frame_msg.frame) break;
+                if (NULL == frame_msg.frame) {
+                    LOG(LOG_LVL_ERROR, "[SBOT] Re-Send Frame is NULL\r\n");
+                    break;
+                }
                 goto __SEND_FRAME;
             case SBOT_PROTO_EVENT_SEND:
                 if (_pending.valid) break;
@@ -520,8 +526,9 @@ static int _sbot_proto_send(uint8_t *data, uint16_t size, uint32_t flag)
     {
         OS_Free(frame);
         LOG(LOG_LVL_ERROR, "[SBOT] Frame tx push failed.\r\n");
-        return -1;
     }
+
+    /* Attempt to trigger the transmission of existing data */
     message.event = SBOT_PROTO_EVENT_SEND;
     status = OS_QueueSend(&q_message, (const void *)&message, 0);
     if (OS_OK != status)
@@ -536,8 +543,8 @@ static int _sbot_proto_send(uint8_t *data, uint16_t size, uint32_t flag)
 
 int sbot_proto_init(void)
 {
-    LN_ASSERT(OS_OK == OS_QueueCreate(&q_message, 8, sizeof(sbot_message_t)));
-    LN_ASSERT(OS_OK == OS_QueueCreate(&q_frame_tx, 8, sizeof(sbot_frame_msg_t)));
+    LN_ASSERT(OS_OK == OS_QueueCreate(&q_message, 16, sizeof(sbot_message_t)));
+    LN_ASSERT(OS_OK == OS_QueueCreate(&q_frame_tx, 16, sizeof(sbot_frame_msg_t)));
     LN_ASSERT(OS_OK == OS_TimerCreate(&t_resend, OS_TIMER_ONCE, sbot_timer_resend_callback, NULL, SBOT_RESEND_INTERVAL_MS));
     LN_ASSERT(OS_OK == OS_TimerCreate(&t_timeout, OS_TIMER_ONCE, sbot_timer_timeout_callback, NULL, SBOT_TIMEOUT_INTERVAL_MS));
 
@@ -547,7 +554,7 @@ int sbot_proto_init(void)
                 , "proto"
                 , sbot_proto_task_entry
                 , NULL
-                , OS_PRIORITY_NORMAL
+                , OS_PRIORITY_HIGH
                 , 1*1024)
     );
 
@@ -559,10 +566,9 @@ int sbot_proto_init(void)
 void sbot_proto_input(uint8_t *data, uint16_t size)
 {
     size_t wrsize;
-    uint32_t level;
     sbot_message_t message;
 
-    level = OS_ENTER_CRITICAL_FROM_ISR();
+    OS_DISABLE_INTERRUPTS();
 
     wrsize = ringbuffer_put(&rfifo_serial_rx, data, size);
     if (wrsize != size)
@@ -570,7 +576,7 @@ void sbot_proto_input(uint8_t *data, uint16_t size)
         LOG(LOG_LVL_ERROR, "[SBOT] Serial fifo write failed {%d/%d}\r\n", wrsize, size);
     }
 
-    OS_EXIT_CRITICAL_FROM_ISR(level);
+    OS_ENABLE_INTERRUPTS();
 
     message.event = SBOT_PROTO_EVENT_RECV;
 
@@ -632,7 +638,7 @@ int sbot_set_mic_config(void)
         .channels       = 1,
         .dB             = CFG.sbot.mic_dB,
         .format         = 2,
-        .max_recv_len   = sbot_le2be_u32(1024),
+        .max_recv_len   = sbot_le2be_u32(sizeof(fifo_serial_buf)),
     };
 
     return sbot_proto_send((uint8_t *)&req_data, sizeof(req_data));

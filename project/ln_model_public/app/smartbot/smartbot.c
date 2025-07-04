@@ -92,8 +92,13 @@ static void smartbot_task_entry(void *arg)
                         MODE_CALL(sbot_mode_get(), on_mic_start);
                         break;
                     case SBOT_EVENT_AUDIO_INPUT:
-                        if (NULL == message.data) BREAK_LOG(LOG_LVL_ERROR, "[SBOT] Audio input data is NULL\r\n");
-                        server_send_audio(message.data, message.size);
+                        if (NULL == message.data) {
+                            LOG(LOG_LVL_ERROR, "[SBOT] Audio input data is NULL\r\n");
+                            break;
+                        }
+                        if (server_send_audio(message.data, message.size)) {
+                            LOG(LOG_LVL_ERROR, "[SBOT] Audio input send failed\r\n");
+                        }
                         break;
                     case SBOT_EVENT_AUDIO_INPUT_FIN:
                         MODE_CALL(sbot_mode_get(), on_mic_stop);

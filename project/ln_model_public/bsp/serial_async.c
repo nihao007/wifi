@@ -32,7 +32,7 @@ typedef struct ln_uart
     ln_uart_io_t pin_rx;
 
     uint32_t addr_rx;
-    uint8_t buffer[128];
+    uint8_t buffer[256];
     uint16_t last_wr;
 }
 ln_uart_t;
@@ -77,10 +77,11 @@ static void uart_aysc_init_instance(ln_uart_t *ln_uart)
     hal_gpio_pin_afio_select(ln_uart->pin_rx.port, ln_uart->pin_rx.pin, ln_uart->pin_rx.af);
     hal_gpio_pin_afio_en(ln_uart->pin_rx.port, ln_uart->pin_rx.pin, HAL_ENABLE);
 
-    huart.baudrate  = 115200;
+    huart.baudrate  = 1000000;
     huart.parity    = UART_PARITY_NONE;
     huart.stop_bits = UART_STOP_BITS_1;
     huart.word_len  = UART_WORD_LEN_8;
+    huart.over_sampl= UART_OVER_SAMPL_8;
 
     hal_uart_init(ln_uart->base, &huart);
     hal_uart_rx_mode_en(ln_uart->base, HAL_ENABLE);
@@ -110,7 +111,7 @@ static void uart_async_init_dma(ln_uart_t *ln_uart)
     hal_dma_it_cfg(DMA_CH_5, DMA_IT_FLAG_TRAN_HALF, HAL_ENABLE);
     hal_dma_it_cfg(DMA_CH_5, DMA_IT_FLAG_TRAN_COMP, HAL_ENABLE);
 
-    NVIC_SetPriority(DMA_IRQn, 4);
+    NVIC_SetPriority(DMA_IRQn, 3);
     NVIC_EnableIRQ(DMA_IRQn);
 
     hal_dma_en(DMA_CH_5, HAL_ENABLE);
@@ -181,17 +182,17 @@ static inline void dma_irq_handler(ln_uart_t *ln_uart)
 {
     LN_ASSERT(ln_uart);
 
+    if(hal_dma_get_it_flag(DMA_CH_5, DMA_IT_FLAG_TRAN_COMP) == HAL_SET)
+    {
+        hal_dma_clr_it_flag(DMA_CH_5, DMA_IT_FLAG_TRAN_COMP);
+        dma_uart_rx_restart((uint32_t)ln_uart->buffer, sizeof(ln_uart->buffer));
+        uart_aysnc_rx_indicate(ln_uart, UART_RX_DMA_COMP);
+    }
+
     if(hal_dma_get_it_flag(DMA_CH_5, DMA_IT_FLAG_TRAN_HALF) == HAL_SET)
     {
         hal_dma_clr_it_flag(DMA_CH_5, DMA_IT_FLAG_TRAN_HALF);
         uart_aysnc_rx_indicate(ln_uart, UART_RX_DMA_HALF);
-    }
-
-    if(hal_dma_get_it_flag(DMA_CH_5, DMA_IT_FLAG_TRAN_COMP) == HAL_SET)
-    {
-        hal_dma_clr_it_flag(DMA_CH_5, DMA_IT_FLAG_TRAN_COMP);
-        uart_aysnc_rx_indicate(ln_uart, UART_RX_DMA_COMP);
-        dma_uart_rx_restart((uint32_t)ln_uart->buffer, sizeof(ln_uart->buffer));
     }
 }
 

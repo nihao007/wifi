@@ -64,6 +64,7 @@ static sbot_player_t *sbot_player_get_active(void)
 
 static int sbot_player_push_frame_local(void)
 {
+    audio_buffer_clear();
     if (!local_player.curr || !local_player.end) return -1;
     if (!comm.playing) sbot_player_start();
     if (local_player.curr + local_player.framesize <= local_player.end)

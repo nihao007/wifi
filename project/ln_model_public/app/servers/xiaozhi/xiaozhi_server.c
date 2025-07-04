@@ -656,8 +656,14 @@ static void server_task_entry(void *params)
                 if (_on_active) _on_active(false);
                 break;
             case SERVER_EVENT_SESSION_CREATE:
-                if (!xz->is_mqtt_connected) BREAK_LOG(LOG_LVL_ERROR, "[XZ] mqtt not connected");
-                if (xz->is_session_valid) BREAK_LOG(LOG_LVL_WARN, "[XZ] session already valid");
+                if (!xz->is_mqtt_connected) {
+                    LOG(LOG_LVL_ERROR, "[XZ] mqtt not connected");
+                    break;
+                }
+                if (xz->is_session_valid) {
+                    LOG(LOG_LVL_WARN, "[XZ] session already valid");
+                    break;
+                }
                 g_xz_ctx.is_session_creating = true;
                 send_json_hello_req();
                 OS_TimerStart(&t_network);
@@ -668,7 +674,10 @@ static void server_task_entry(void *params)
             case SERVER_EVENT_SESSION_READY:
                 OS_TimerStop(&t_network);
                 g_xz_ctx.is_session_creating = false;
-                if (!xz->is_mqtt_connected) BREAK_LOG(LOG_LVL_ERROR, "[XZ] mqtt not connected");
+                if (!xz->is_mqtt_connected) {
+                    LOG(LOG_LVL_ERROR, "[XZ] mqtt not connected");
+                    break;
+                }
                 mbedtls_aes_init(&xz->aes.aes_ctx);
                 mbedtls_aes_setkey_enc(&xz->aes.aes_ctx, (const uint8_t*)xz->aes.key, 128);
                 audio_udp_init(&xz->udp, &xz->hello_rsp);
@@ -682,7 +691,7 @@ static void server_task_entry(void *params)
             {
                 tx_packet_t packet = {0};
                 if (OS_OK != OS_QueueReceive(&q_tx, &packet, 0)) break;
-                if (!packet.data || !packet.size) break;
+                if (!packet.data) break;
                 if (packet.is_audio) {
                     // LOG(LOG_LVL_INFO, "[XZ-SEND] Audio %p %d bytes\r\n", packet.data, packet.size);
                     audio_send(packet.data, packet.size);

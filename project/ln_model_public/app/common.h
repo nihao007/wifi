@@ -10,9 +10,7 @@ extern "C" {
 #include "utils/debug/log.h"
 #include "utils/debug/ln_assert.h"
 
-#define BREAK_LOG(level,...) do { LOG(level, __VA_ARGS__); break; } while (0)
 #define RETURN_LOG(level,ret,...) do { LOG(level, __VA_ARGS__); return ret; } while (0)
-
 
 /**
  * @addtogroup config
