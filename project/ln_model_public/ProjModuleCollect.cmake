@@ -242,6 +242,17 @@ set(MULTIBUTTON_SRC
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/modules/MultiButton)
 list(APPEND MODULE_SRC ${MULTIBUTTON_SRC})
 
+############################### Fornax Boot ####################################
+set(FORTAX_BOOT_SRC
+    ${CMAKE_CURRENT_SOURCE_DIR}/modules/gx_fornax_boot/common/crc.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/modules/gx_fornax_boot/porting/porting_uart.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/modules/gx_fornax_boot/porting/porting_common.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/modules/gx_fornax_boot/bootfile/fornax_nre.boot.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/modules/gx_fornax_boot/protocol.c
+)
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/modules/gx_fornax_boot/include)
+list(APPEND MODULE_SRC ${FORTAX_BOOT_SRC})
+
 ###################################  FOTA  #####################################
 set(FOTA_SRC
     ${COMP_FOTA_DIR}/ota_agent/ota_port.c

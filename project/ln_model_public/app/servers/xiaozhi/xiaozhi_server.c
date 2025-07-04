@@ -17,7 +17,6 @@
 #include "cJSON.h"
 #include "network_manager.h"
 #include "board_info.h"
-#include "ota_activate.h"
 #include "configuration.h"
 #include "common.h"
 #include "server_interface.h"

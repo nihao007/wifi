@@ -28,6 +28,7 @@ typedef struct ln_uart
 {
     uint32_t base;
     IRQn_Type irq;
+    uint32_t baudrate;
 
     ln_uart_io_t pin_tx;
     ln_uart_io_t pin_rx;
@@ -40,7 +41,7 @@ ln_uart_t;
 
 static ln_uart_t ln_uart_insts =
 {
-    UART1_BASE, UART1_IRQn, {GPIOA_BASE, GPIO_PIN_2, UART1_TX, }, {GPIOA_BASE, GPIO_PIN_3, UART1_RX, }, UART1_RX_DATA_REG,
+    UART1_BASE, UART1_IRQn, 1000000, {GPIOA_BASE, GPIO_PIN_2, UART1_TX, }, {GPIOA_BASE, GPIO_PIN_3, UART1_RX, }, UART1_RX_DATA_REG,
 };
 
 static void (*_on_incoming_data)(uint8_t *data, uint16_t size);
@@ -79,7 +80,7 @@ static void uart_async_init_instance(ln_uart_t *ln_uart)
     hal_gpio_pin_afio_select(ln_uart->pin_rx.port, ln_uart->pin_rx.pin, ln_uart->pin_rx.af);
     hal_gpio_pin_afio_en(ln_uart->pin_rx.port, ln_uart->pin_rx.pin, HAL_ENABLE);
 
-    huart.baudrate  = 1000000;
+    huart.baudrate  = ln_uart->baudrate;
     huart.parity    = UART_PARITY_NONE;
     huart.stop_bits = UART_STOP_BITS_1;
     huart.word_len  = UART_WORD_LEN_8;
@@ -137,8 +138,21 @@ int uart_sync_write(uint8_t *data, uint16_t size)
         while (hal_uart_flag_get(UART1_BASE, USART_FLAG_TXE) != HAL_SET) {};
         hal_uart_send_data(UART1_BASE, data[i]);
     }
+    while (hal_uart_flag_get(UART1_BASE, USART_FLAG_TXE) != HAL_SET) {};
 
     return size;
+}
+
+int uart_set_baudrate(uint32_t baudrate)
+{
+    ln_uart_insts.baudrate = baudrate;
+    hal_uart_baudrate_set(ln_uart_insts.base, baudrate);
+    return 0;
+}
+
+uint32_t uart_get_baudrate(void)
+{
+    return ln_uart_insts.baudrate;
 }
 
 void TIMER0_IRQHandler(void)

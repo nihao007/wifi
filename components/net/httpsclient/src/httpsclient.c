@@ -309,7 +309,7 @@ static int http_parse_header_field(HTTP_INFO *hi, char *param)
 
     memset(t1, 0, sizeof(t1));
     memset(t2, 0, sizeof(t2));
-    LOG_D("\r\n* header: %s \r\n", param);
+    LOG_D("header: %s ", param);
 
     token = param;
 
@@ -560,7 +560,7 @@ int http_parse(HTTP_INFO *hi)
  */
 static int https_init(HTTP_INFO **hi, bool is_https, bool verify)
 {
-    LOG_D("https_init\r\n");
+    LOG_D("https_init");
     if(is_https == TRUE) {
         mbedtls_ssl_init( &(*hi)->tls.ssl );
         mbedtls_ssl_config_init( &(*hi)->tls.conf );
@@ -1217,28 +1217,28 @@ int http_get(HTTP_INFO *hi, char *url_str, char *response, int maxSize)
 
     if(NULL == hi) {
         errCode = -1;
-        LOG_EMSG("hi MUST NOT be NULL\r\n");
+        LOG_EMSG("hi MUST NOT be NULL");
         goto flag_exit;
     }
 
     request = (char *)hc_malloc(FIELD_HTTP_HEADER_TOTAL_MAX_LEN);
     if (request == NULL) {
         errCode = -1;
-        LOG_EMSG("malloc for @request failed!\r\n");
+        LOG_EMSG("malloc for @request failed!");
         goto flag_exit;
     }
 
     host = (char *)hc_malloc(FIELD_URL_HOST_MAX_LEN);
     if (host == NULL) {
         errCode = -1;
-        LOG_EMSG("malloc for @host failed!\r\n");
+        LOG_EMSG("malloc for @host failed!");
         goto flag_release_request;
     }
 
     path = (char *)hc_malloc(FIELD_URL_PATH_MAX_LEN);
     if (path == NULL) {
         errCode = -1;
-        LOG_EMSG("malloc for @path failed!\r\n");
+        LOG_EMSG("malloc for @path failed!");
         goto flag_release_host;
     }
 
@@ -1330,12 +1330,12 @@ int http_get(HTTP_INFO *hi, char *url_str, char *response, int maxSize)
             hi->recv_buf[hi->recv_buf_len] = 0;
             hi->parse_ptr = hi->recv_buf;
         } else if((mode & HTTP_PARSE_CHUNK) == HTTP_PARSE_CHUNK) {
-            LOG_I("return: HTTP_PARSE_CHUNK: chunk_size: %d \r\n", hi->chunk_size);
+            LOG_I("return: HTTP_PARSE_CHUNK: chunk_size: %d ", hi->chunk_size);
         } else if((mode & HTTP_PARSE_END) == HTTP_PARSE_END) {
-            LOG_I("return: HTTP_PARSE_END: content_length: %d \r\n", hi->response->content_length);
+            LOG_I("return: HTTP_PARSE_END: content_length: %d ", hi->response->content_length);
             break;
         } else if((mode & HTTP_PARSE_ERROR) == HTTP_PARSE_ERROR) {
-            LOG_EMSG("http_get() parse error.\r\n");
+            LOG_EMSG("http_get() parse error.");
             errCode = -1;
             goto flag_release_all;
         }
@@ -1349,11 +1349,11 @@ int http_get(HTTP_INFO *hi, char *url_str, char *response, int maxSize)
         strncpy(hi->url->path, path, strlen(path));
     }
 
-    LOG_I("status_code: %d \r\n", hi->response->status_code);
-    LOG_I("cookie: %s      \r\n", hi->response->cookie);
-    LOG_I("location: %s    \r\n", hi->response->location);
-    LOG_I("referrer: %s    \r\n", hi->response->referrer);
-    LOG_I("length: %d      \r\n", hi->response->content_length);
+    LOG_I("status_code: %d ", hi->response->status_code);
+    LOG_I("cookie: %s      ", hi->response->cookie);
+    LOG_I("location: %s    ", hi->response->location);
+    LOG_I("referrer: %s    ", hi->response->referrer);
+    LOG_I("length: %d      ", hi->response->content_length);
 
 flag_release_all:
     hc_free(path);
@@ -1392,28 +1392,28 @@ int  http_get_with_callback(HTTP_INFO* hi, char* url_str, http_get_cb cbFunc)
 
     if(NULL == hi) {
         errCode = -1;
-        LOG_EMSG("hi MUST NOT be NULL\r\n");
+        LOG_EMSG("hi MUST NOT be NULL");
         goto flag_exit;
     }
 
     request = (char *)hc_malloc(FIELD_HTTP_HEADER_TOTAL_MAX_LEN);
     if (request == NULL) {
         errCode = -1;
-        LOG_EMSG("malloc for @request failed!\r\n");
+        LOG_EMSG("malloc for @request failed!");
         goto flag_exit;
     }
 
     host = (char *)hc_malloc(FIELD_URL_HOST_MAX_LEN);
     if (host == NULL) {
         errCode = -1;
-        LOG_EMSG("malloc for @host failed!\r\n");
+        LOG_EMSG("malloc for @host failed!");
         goto flag_release_request;
     }
 
     path = (char *)hc_malloc(FIELD_URL_PATH_MAX_LEN);
     if (path == NULL) {
         errCode = -1;
-        LOG_EMSG("malloc for @path failed!\r\n");
+        LOG_EMSG("malloc for @path failed!");
         goto flag_release_host;
     }
 
@@ -1503,16 +1503,16 @@ int  http_get_with_callback(HTTP_INFO* hi, char* url_str, http_get_cb cbFunc)
             hi->recv_buf[hi->recv_buf_len] = 0;
             hi->parse_ptr = hi->recv_buf;
         } else if((mode & HTTP_PARSE_CHUNK) == HTTP_PARSE_CHUNK) {
-            LOG_I("return: HTTP_PARSE_CHUNK: chunk_size: %d \r\n", hi->chunk_size);
+            LOG_I("return: HTTP_PARSE_CHUNK: chunk_size: %d ", hi->chunk_size);
         } else if((mode & HTTP_PARSE_END) == HTTP_PARSE_END) {
-            LOG_I("return: HTTP_PARSE_END: content_length: %d \r\n", hi->response->content_length);
+            LOG_I("return: HTTP_PARSE_END: content_length: %d ", hi->response->content_length);
             if (cbFunc) {
                 is_recv_finished = 1;
                 (*cbFunc) (hi->body, hi->body_len, hi->response->content_length, is_recv_finished);
             }
             break;
         } else if((mode & HTTP_PARSE_ERROR) == HTTP_PARSE_ERROR) {
-            LOG_EMSG("http_get() parse error.\r\n");
+            LOG_EMSG("http_get() parse error.");
             errCode = -1;
             goto flag_release_all;
         }
@@ -1526,11 +1526,11 @@ int  http_get_with_callback(HTTP_INFO* hi, char* url_str, http_get_cb cbFunc)
         strncpy(hi->url->path, path, strlen(path));
     }
 
-    LOG_I("status_code: %d \r\n", hi->response->status_code);
-    LOG_I("cookie: %s      \r\n", hi->response->cookie);
-    LOG_I("location: %s    \r\n", hi->response->location);
-    LOG_I("referrer: %s    \r\n", hi->response->referrer);
-    LOG_I("length: %d      \r\n", hi->response->content_length);
+    LOG_I("status_code: %d ", hi->response->status_code);
+    LOG_I("cookie: %s      ", hi->response->cookie);
+    LOG_I("location: %s    ", hi->response->location);
+    LOG_I("referrer: %s    ", hi->response->referrer);
+    LOG_I("length: %d      ", hi->response->content_length);
 
 flag_release_all:
     hc_free(path);
@@ -1570,28 +1570,28 @@ int  http_get_ext(HTTP_INFO* hi, char* url_str, http_get_cb cbFunc, const char *
 
     if(NULL == hi) {
         errCode = -1;
-        LOG_EMSG("hi MUST NOT be NULL\r\n");
+        LOG_EMSG("hi MUST NOT be NULL");
         goto flag_exit;
     }
 
     request = (char *)hc_malloc(FIELD_HTTP_HEADER_TOTAL_MAX_LEN);
     if (request == NULL) {
         errCode = -1;
-        LOG_EMSG("malloc for @request failed!\r\n");
+        LOG_EMSG("malloc for @request failed!");
         goto flag_exit;
     }
 
     host = (char *)hc_malloc(FIELD_URL_HOST_MAX_LEN);
     if (host == NULL) {
         errCode = -1;
-        LOG_EMSG("malloc for @host failed!\r\n");
+        LOG_EMSG("malloc for @host failed!");
         goto flag_release_request;
     }
 
     path = (char *)hc_malloc(FIELD_URL_PATH_MAX_LEN);
     if (path == NULL) {
         errCode = -1;
-        LOG_EMSG("malloc for @path failed!\r\n");
+        LOG_EMSG("malloc for @path failed!");
         goto flag_release_host;
     }
 
@@ -1676,7 +1676,7 @@ int  http_get_ext(HTTP_INFO* hi, char* url_str, http_get_cb cbFunc, const char *
             is_recv_finished = 0;
             if (cbFunc) {
                 int32_t ret = 0;
-                LOG_I("http response: content_length: %d, body len:%d\r\n",
+                LOG_I("http response: content_length: %d, body len:%d",
                         hi->response->content_length,
                         hi->body_len);
                 ret = (*cbFunc) (hi->body, hi->body_len, hi->response->content_length, is_recv_finished);
@@ -1706,9 +1706,9 @@ int  http_get_ext(HTTP_INFO* hi, char* url_str, http_get_cb cbFunc, const char *
             hi->recv_buf[hi->recv_buf_len] = 0;
             hi->parse_ptr = hi->recv_buf;
         } else if((mode & HTTP_PARSE_CHUNK) == HTTP_PARSE_CHUNK) {
-            LOG_I("return: HTTP_PARSE_CHUNK: chunk_size: %d \r\n", hi->chunk_size);
+            LOG_I("return: HTTP_PARSE_CHUNK: chunk_size: %d ", hi->chunk_size);
         } else if((mode & HTTP_PARSE_END) == HTTP_PARSE_END) {
-            LOG_I("return: GET HTTP_PARSE_END: content_length: %d; body len:%d; recv len:%d \r\n", 
+            LOG_I("return: GET HTTP_PARSE_END: content_length: %d; body len:%d; recv len:%d ", 
                     hi->response->content_length,
                     hi->body_len,
                     recv_len);
@@ -1718,7 +1718,7 @@ int  http_get_ext(HTTP_INFO* hi, char* url_str, http_get_cb cbFunc, const char *
             }
             break;
         } else if((mode & HTTP_PARSE_ERROR) == HTTP_PARSE_ERROR) {
-            LOG_EMSG("http_get() parse error.\r\n");
+            LOG_EMSG("http_get() parse error.");
             errCode = -1;
             goto flag_release_all;
         }
@@ -1732,13 +1732,13 @@ int  http_get_ext(HTTP_INFO* hi, char* url_str, http_get_cb cbFunc, const char *
         strncpy(hi->url->path, path, strlen(path));
     }
 
-    LOG_I("status_code: %d \r\n", hi->response->status_code);
-    LOG_I("cookie: %s      \r\n", hi->response->cookie);
-    LOG_I("location: %s    \r\n", hi->response->location);
-    LOG_I("referrer: %s    \r\n", hi->response->referrer);
-    LOG_I("length:   %d     \r\n", hi->response->content_length);
-    LOG_I("recv len: %d   \r\n", recv_len);
-    LOG_I("body_len: %d   \r\n", hi->body_len);
+    LOG_I("status_code: %d ", hi->response->status_code);
+    LOG_I("cookie: %s      ", hi->response->cookie);
+    LOG_I("location: %s    ", hi->response->location);
+    LOG_I("referrer: %s    ", hi->response->referrer);
+    LOG_I("length:   %d     ", hi->response->content_length);
+    LOG_I("recv len: %d   ", recv_len);
+    LOG_I("body_len: %d   ", hi->body_len);
 
 flag_release_all:
     hc_free(path);
@@ -1842,7 +1842,7 @@ int http_post(HTTP_INFO *hi, char *url, char *header_ext, char *body, int body_l
 				goto flag_exit;
             }
         } else {
-            LOG_E("socket reuse: %d \r\n", sock_fd);
+            LOG_E("socket reuse: %d ", sock_fd);
         }
     }
 
@@ -1866,7 +1866,7 @@ int http_post(HTTP_INFO *hi, char *url, char *header_ext, char *body, int body_l
 		goto flag_exit;
     }
 
-    LOG_D("tempBuffer: \r\n[\r\n%s\r\n]\r\n", tempBuffer);
+    LOG_D("tempBuffer: \r\n[\r\n%s\r\n]", tempBuffer);
 
     http_read_init(hi);
 
@@ -1906,12 +1906,12 @@ int http_post(HTTP_INFO *hi, char *url, char *header_ext, char *body, int body_l
 
             hi->parse_ptr = hi->recv_buf;
         } else if((mode & HTTP_PARSE_CHUNK) == HTTP_PARSE_CHUNK) {
-            LOG_D("return: HTTP_PARSE_CHUNK: chunk_size: %d \r\n", hi->chunk_size);
+            LOG_D("return: HTTP_PARSE_CHUNK: chunk_size: %d ", hi->chunk_size);
         } else if((mode & HTTP_PARSE_END) == HTTP_PARSE_END) {
-            LOG_D("return: HTTP_PARSE_END: content_length: %d \r\n", hi->response->content_length);
+            LOG_D("return: HTTP_PARSE_END: content_length: %d ", hi->response->content_length);
             break;
         } else if((mode & HTTP_PARSE_ERROR) == HTTP_PARSE_ERROR) {
-            LOG_EMSG("HTTP_PARSE_ERROR\r\n");
+            LOG_EMSG("HTTP_PARSE_ERROR");
             retCode = -10;
             goto flag_exit;
         }
@@ -2038,7 +2038,7 @@ int http_post_ext(HTTP_INFO *hi, char *url, char *data, http_get_cb cbFunc, cons
 				goto flag_exit;
             }
         } else {
-            LOG_E("socket reuse: %d \r\n", sock_fd);
+            LOG_E("socket reuse: %d ", sock_fd);
         }
     }
 
@@ -2110,7 +2110,7 @@ int http_post_ext(HTTP_INFO *hi, char *url, char *data, http_get_cb cbFunc, cons
             is_recv_finished = 0;
             if (cbFunc) {
                 int32_t ret = 0;
-                LOG_I("http post response: content_length: %d, body len:%d; recv len:%d\r\n",
+                LOG_I("http post response: content_length: %d, body len:%d; recv len:%d",
                         hi->response->content_length,
                         hi->body_len,
                         recv_len);
@@ -2142,9 +2142,9 @@ int http_post_ext(HTTP_INFO *hi, char *url, char *data, http_get_cb cbFunc, cons
 
             hi->parse_ptr = hi->recv_buf;
         } else if((mode & HTTP_PARSE_CHUNK) == HTTP_PARSE_CHUNK) {
-            LOG_D("return: POST HTTP_PARSE_CHUNK: chunk_size: %d \r\n", hi->chunk_size);
+            LOG_D("return: POST HTTP_PARSE_CHUNK: chunk_size: %d ", hi->chunk_size);
         } else if((mode & HTTP_PARSE_END) == HTTP_PARSE_END) {
-            LOG_D("return: POST HTTP_PARSE_END: content_length: %d; recv len:%d \r\n",
+            LOG_D("return: POST HTTP_PARSE_END: content_length: %d; recv len:%d ",
                     hi->response->content_length,
                     recv_len);
             if (cbFunc) {
@@ -2153,7 +2153,7 @@ int http_post_ext(HTTP_INFO *hi, char *url, char *data, http_get_cb cbFunc, cons
             }
             break;
         } else if((mode & HTTP_PARSE_ERROR) == HTTP_PARSE_ERROR) {
-            LOG_EMSG("HTTP_PARSE_ERROR\r\n");
+            LOG_EMSG("HTTP_PARSE_ERROR");
             retCode = -10;
             goto flag_exit;
         }
@@ -2266,7 +2266,7 @@ int http_post_request(HTTP_INFO *hi, char *url, char *request, char *recvBuf, in
 				goto flag_exit;
             }
         } else {
-            LOG_E("socket reuse: %d \r\n", sock_fd);
+            LOG_E("socket reuse: %d ", sock_fd);
         }
     }
 
@@ -2336,12 +2336,12 @@ int http_post_request(HTTP_INFO *hi, char *url, char *request, char *recvBuf, in
 
             hi->parse_ptr = hi->recv_buf;
         } else if((mode & HTTP_PARSE_CHUNK) == HTTP_PARSE_CHUNK) {
-            LOG_D("return: HTTP_PARSE_CHUNK: chunk_size: %d \r\n", hi->chunk_size);
+            LOG_D("return: HTTP_PARSE_CHUNK: chunk_size: %d ", hi->chunk_size);
         } else if((mode & HTTP_PARSE_END) == HTTP_PARSE_END) {
-            LOG_D("return: HTTP_PARSE_END: content_length: %d \r\n", hi->response->content_length);
+            LOG_D("return: HTTP_PARSE_END: content_length: %d ", hi->response->content_length);
             break;
         } else if((mode & HTTP_PARSE_ERROR) == HTTP_PARSE_ERROR) {
-            LOG_EMSG("HTTP_PARSE_ERROR\r\n");
+            LOG_EMSG("HTTP_PARSE_ERROR");
             retCode = -10;
             goto flag_exit;
         }
@@ -2355,12 +2355,12 @@ int http_post_request(HTTP_INFO *hi, char *url, char *request, char *recvBuf, in
         strncpy(hi->url->path, path, strlen(path));
     }
 
-    LOG_D("status_code: %d \r\n", hi->response->status_code);
-    LOG_D("     cookie: %s \r\n", hi->response->cookie);
-    LOG_D("   location: %s \r\n", hi->response->location);
-    LOG_D("   referrer: %s \r\n", hi->response->referrer);
-    LOG_D("     length: %d \r\n", hi->response->content_length);
-    LOG_D("   body len: %d \r\n", hi->body_len);
+    LOG_D("status_code: %d ", hi->response->status_code);
+    LOG_D("     cookie: %s ", hi->response->cookie);
+    LOG_D("   location: %s ", hi->response->location);
+    LOG_D("   referrer: %s ", hi->response->referrer);
+    LOG_D("     length: %d ", hi->response->content_length);
+    LOG_D("   body len: %d ", hi->body_len);
 
 flag_exit:
 
@@ -2394,7 +2394,7 @@ void http_dump_err_msg(void)
     }
 
     mbedtls_strerror(_error, errstr, ERR_STR_MAX_SIZE);
-    LOG_E("Error: %s\r\n", errstr);
+    LOG_E("Error: %s", errstr);
     hc_free(errstr);
 }
 
@@ -2464,7 +2464,7 @@ int http_open(HTTP_INFO *hi, char *url)
                 return -1;
             }
         } else {
-         LOG_E("socket reuse: %d \r\n", sock_fd);
+         LOG_E("socket reuse: %d ", sock_fd);
         }
     }
 
@@ -2497,7 +2497,7 @@ int http_write_header(HTTP_INFO *hi)
 
     temp_write_buffer = (char *)hc_malloc(FIELD_HTTP_HEADER_TOTAL_MAX_LEN);
     if (!temp_write_buffer) {
-        LOG_EMSG("create @temp_write_buffer failed!!!\r\n");
+        LOG_EMSG("create @temp_write_buffer failed!!!");
         return -1;
     }
 
@@ -2540,7 +2540,7 @@ int http_write_header(HTTP_INFO *hi)
 
     len += snprintf(&temp_write_buffer[len], FIELD_HTTP_HEADER_TOTAL_MAX_LEN - len, "\r\n");
 
-    LOG_D("HEADER: %s\r\n", temp_write_buffer);
+    LOG_D("HEADER: %s", temp_write_buffer);
 
     if ((ret = https_write(hi, temp_write_buffer, len)) != len) {
         https_close(&hi);

@@ -204,7 +204,6 @@ static void sbot_subcmd_process(sbot_frame_t *frame)
         case SBOT_SUBCMD_VERSION_QUERY:
         {
             sbot_message_t message;
-            sbot_query_confirm(true);
             struct sbot_cmd_version_query_resp *resp = (struct sbot_cmd_version_query_resp *)frame->data;
             if (_on_event)
             {
@@ -213,8 +212,12 @@ static void sbot_subcmd_process(sbot_frame_t *frame)
                         , frame->length - sizeof(struct sbot_cmd_version_query_resp)
                 );
             }
-            message.event = SBOT_PROTO_EVENT_RECV_RESPOND;
-            OS_QueueSend(&q_message, (const void *)&message, 0);
+            if (resp->query_type == 1)
+            {
+                sbot_query_confirm(true);
+                message.event = SBOT_PROTO_EVENT_RECV_RESPOND;
+                OS_QueueSend(&q_message, (const void *)&message, 0);
+            }
             break;
         }
         case SBOT_SUBCMD_SET_MIC_CONFIG:
@@ -560,6 +563,23 @@ int sbot_proto_init(void)
 
     LOG(LOG_LVL_INFO, "[SBOT] sbot_proto_init done\r\n");
 
+    return 0;
+}
+
+int sbot_proto_resync(void)
+{
+    if (OS_TimerIsActive(&t_resend)) OS_TimerStop(&t_resend);
+    if (OS_TimerIsActive(&t_timeout)) OS_TimerStop(&t_timeout);
+    {
+        sbot_message_t dummy;
+        while (OS_OK == OS_QueueReceive(&q_message, (void *)&dummy, 0)) {}
+    }
+    {
+        sbot_frame_msg_t dummy;
+        while (OS_OK == OS_QueueReceive(&q_frame_tx, (void *)&dummy, 0)) {}
+    }
+    ringbuffer_init(&rfifo_serial_rx, fifo_serial_buf, sizeof(fifo_serial_buf));
+    _pending.valid = 0;
     return 0;
 }
 

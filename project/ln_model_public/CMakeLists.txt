@@ -68,6 +68,8 @@ set(PROJ_ALL_SRC
     app/servers/xiaozhi/ota_activate.c
     app/servers/xiaozhi/xiaozhi_server.c
     app/network/network_manager.c
+    app/ota/ota_upgrade.c
+    app/ota/ota_gx8006.c
     app/ui/ui_button.c
     app/audio/audio_buffer.c
     bsp/serial_hw.c
@@ -114,6 +116,7 @@ target_include_directories(${pro_executable_target}
     modules
     app/smartbot
     app/network
+    app/ota
     app/audio
     app/servers
     app/ui

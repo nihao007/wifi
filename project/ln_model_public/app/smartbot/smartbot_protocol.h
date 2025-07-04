@@ -10,6 +10,7 @@ extern "C" {
 #include "smartbot_def.h"
 
 int sbot_proto_init(void);
+int sbot_proto_resync(void);
 void sbot_proto_input(uint8_t *data, uint16_t size);
 void sbot_proto_output_register(int (*on_output)(uint8_t *, uint16_t));
 void sbot_proto_on_event_register(int (*on_event)(sbot_event_t, uint8_t *, uint16_t));

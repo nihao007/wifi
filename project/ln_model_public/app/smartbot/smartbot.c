@@ -4,6 +4,7 @@
 #include "smartbot_player.h"
 #include "smartbot_protocol.h"
 #include "server_interface.h"
+#include "configuration.h"
 
 typedef struct sbot_message
 {
@@ -43,6 +44,8 @@ static void smartbot_task_entry(void *arg)
         {
             case SBOT_STATE_INIT:
             {
+                sbot_proto_resync();
+                sbot_player_reset();
                 sbot_query_info();
                 sbot_set_mic_config();
                 sbot_set_spk_config();
@@ -65,8 +68,16 @@ static void smartbot_task_entry(void *arg)
                 switch (message.event)
                 {
                     case SBOT_EVENT_SLAVE_RESTART:
-                        LOG(LOG_LVL_INFO, "[SBOT] ------------------------------- slave reset ------------------------------\r\n");
                         state = SBOT_STATE_INIT;
+                        LOG(LOG_LVL_INFO, "[SBOT] ------------------------------- slave reset ------------------------------\r\n");
+                        __attribute__((fallthrough));
+                    case SBOT_EVENT_VERSION_QUERIED:
+                        if (message.data)
+                        {
+                            memset(CFG.sbot.version, 0, sizeof(CFG.sbot.version));
+                            memcpy(CFG.sbot.version, message.data, message.size);
+                            LOG(LOG_LVL_INFO, "[SBOT] version: %s\r\n", CFG.sbot.version);
+                        }
                         break;
                     case SBOT_EVENT_KEYWORDS_WAKEUP:
                     case SBOT_EVENT_EXTERNAL_WAKEUP:
@@ -192,4 +203,9 @@ int smartbot_audio_set_volume(uint8_t vol)
 void smartbot_proto_input(uint8_t *data, uint16_t size)
 {
     sbot_proto_input(data, size);
+}
+
+void smartbot_restart(void)
+{
+    smartbot_send_event(SBOT_EVENT_SLAVE_RESTART, NULL, 0);
 }

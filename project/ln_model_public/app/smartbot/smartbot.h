@@ -22,6 +22,8 @@ int smartbot_audio_play_stream(const uint8_t *data, uint16_t size);
 
 int smartbot_audio_set_volume(uint8_t vol);
 
+void smartbot_restart(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -13,6 +13,7 @@ extern "C" {
 #include "smartbot_def.h"
 
 int sbot_player_init(int (*on_event)(sbot_event_t, uint8_t *, uint16_t));
+int sbot_player_reset(void);
 int sbot_player_load_res_busy(void);
 int sbot_player_load_res(audio_res_t *res);
 int sbot_player_load_data(const uint8_t *data, uint16_t size);

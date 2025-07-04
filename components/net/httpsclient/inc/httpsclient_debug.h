@@ -52,13 +52,13 @@
 #define _DBG_LOG_HDR(lvl_name, color_n)                    \
     hc_printf("\033["#color_n"m["lvl_name"/"DBG_SECTION_NAME"] [%s | %d] ", __func__, __LINE__)
 #define _DBG_LOG_X_END                                     \
-    hc_printf("\033[0m\n")
+    hc_printf("\033[0m\r\n")
 #else
 #define _DBG_COLOR(n)
 #define _DBG_LOG_HDR(lvl_name, color_n)                    \
     hc_printf("["lvl_name"/"DBG_SECTION_NAME"] ")
 #define _DBG_LOG_X_END                                     \
-    hc_printf("\n")
+    hc_printf("\r\n")
 #endif /* DBG_COLOR */
 
 /*

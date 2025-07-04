@@ -18,6 +18,7 @@ extern "C" {
  */
 #define CONFIG_LICENSE_ENABLE               (0)
 #define CONFIG_LICENSE_ERASE                (0)
+#define CONFIG_OTA_ENABLE                   (0)
 /** @} */
 
 #ifdef __cplusplus

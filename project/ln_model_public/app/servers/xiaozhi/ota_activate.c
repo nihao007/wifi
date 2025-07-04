@@ -14,7 +14,7 @@
 #include "httpsclient.h"
 #include "httpsclient_wrapper.h"
 #include "httpsclient_debug.h"
-#include "xiaozhi/ota_activate.h"
+#include "ota.h"
 
 #include "xiaozhi/hmac_mgmt.h"
 #include "board_info.h"
@@ -23,9 +23,7 @@
 
 #include "common.h"
 
-//URL
-#define URL_OTA_CHECK_VERSION "https://api.tenclass.net/xiaozhi/ota/"
-#define URL_OTA_ACTIVATE      "https://api.tenclass.net/xiaozhi/ota/"
+#define URL_OTA_ACTIVATE    "https://api.tenclass.net/xiaozhi/ota/"
 
 #define HTTP_POST_HDR_EXT  "Activation-Version: %d\r\nDevice-Id: %s\r\nClient-Id: %s\r\nUser-Agent: %s\r\nAccept-Language: %s\r\nContent-Type: %s\r\n"
 
@@ -284,7 +282,7 @@ static void ota_activate_thread_entry(void *arg)
 
     LOG(LOG_LVL_INFO, "ota_activate_thread_entry 1 free heap: %d\r\n", OS_GetFreeHeapSize());
 
-    http_check_version(URL_OTA_CHECK_VERSION);
+    http_check_version(URL_OTA_ACTIVATE);
 
     LOG(LOG_LVL_INFO, "ota_activate_thread_entry 2 free heap: %d\r\n", OS_GetFreeHeapSize());
 

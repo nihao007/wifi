@@ -110,6 +110,15 @@ int sbot_player_init(int (*on_event)(sbot_event_t, uint8_t *, uint16_t))
     return 0;
 }
 
+int sbot_player_reset(void)
+{
+    audio_buffer_clear();
+    if (comm.playing) sbot_player_stop();
+    if (OS_TimerIsActive(&comm.t_idle)) OS_TimerStop(&comm.t_idle);
+    if (local_player.curr) local_player.curr = local_player.end = NULL;
+    return 0;
+}
+
 int sbot_player_load_res_busy(void)
 {
     return (local_player.curr != NULL);

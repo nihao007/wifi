@@ -14,7 +14,7 @@
 #include "usr_ble_app.h"
 #include "network_manager.h"
 #include "server_interface.h"
-#include "xiaozhi/ota_activate.h"
+#include "ota.h"
 #include "smartbot.h"
 #include "configuration.h"
 
@@ -83,14 +83,49 @@ static void _server_on_active(bool active)
     else hal_gpio_pin_set(CONFIG_NET_STATUS_PORT, CONFIG_NET_STATUS_PIN);
 }
 
-static void _ota_activate_on_activated(void)
+#if defined(CONFIG_OTA_ENABLE) && CONFIG_OTA_ENABLE
+static void _ota_upgrade_on_core0_upgrade_start(void)
 {
-    LOG(LOG_LVL_INFO, "[APP] ota activate done\r\n");
+    LOG(LOG_LVL_INFO, "[APP] ota upgrade on core0 start\r\n");
+    smartbot_on_output(NULL);
+}
+
+static void _ota_upgrade_on_core0_upgraded(void)
+{
+    LOG(LOG_LVL_INFO, "[APP] ota upgrade on core0 upgraded\r\n");
+    uart_async_on_incoming_data(_uart_on_incoming_data);
+    smartbot_on_output(_uart_on_output);
+    smartbot_restart();
+}
+
+static void _ota_upgrade_on_ready(void)
+{
+    LOG(LOG_LVL_INFO, "[APP] ota upgrade on ready\r\n");
+}
+#endif
+
+static void _ota_upgrade_on_check_done(void)
+{
+    LOG(LOG_LVL_INFO, "[APP] ota upgrade on check done\r\n");
     server_on_incoming_audio(_server_on_incoming_audio);
     server_on_network_error(_server_on_network_error);
     server_on_connected(_server_on_connected);
     server_on_active(_server_on_active);
     server_init();
+}
+
+static void _ota_activate_on_activated(void)
+{
+    LOG(LOG_LVL_INFO, "[APP] ota activate done\r\n");
+#if defined(CONFIG_OTA_ENABLE) && CONFIG_OTA_ENABLE
+    ota_upgrade_on_core0_upgrade_start(_ota_upgrade_on_core0_upgrade_start);
+    ota_upgrade_on_core0_upgraded(_ota_upgrade_on_core0_upgraded);
+    ota_upgrade_on_ready(_ota_upgrade_on_ready);
+    ota_upgrade_on_check_done(_ota_upgrade_on_check_done);
+    ota_upgrade_init();
+#else
+    _ota_upgrade_on_check_done();
+#endif /* CONFIG_OTA_ENABLE */
 }
 
 static void _network_manager_on_netconfig_start(void)

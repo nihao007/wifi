@@ -13,6 +13,10 @@ void uart_async_on_incoming_data(void (*on_incoming_data)(uint8_t *, uint16_t));
 
 int uart_sync_write(uint8_t *data, uint16_t size);
 
+int uart_set_baudrate(uint32_t baudrate);
+
+uint32_t uart_get_baudrate(void);
+
 #ifdef __cplusplus
 }
 #endif
