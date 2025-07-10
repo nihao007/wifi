@@ -172,6 +172,11 @@ void smartbot_on_output(int (*output)(uint8_t *, uint16_t))
     sbot_proto_output_register(output);
 }
 
+void smartbot_on_flowctrl_ready(bool (*is_io_ready)(void))
+{
+    sbot_proto_on_flowctrl_ready(is_io_ready);
+}
+
 void smartbot_on_ui_event(sbot_event_t event)
 {
     sbot_mode_on_event(event);
@@ -187,9 +192,9 @@ int smartbot_audio_play_local(audio_res_id_t id)
     return 0;
 }
 
-int smartbot_audio_play_stream(const uint8_t *data, uint16_t size)
+int smartbot_audio_play_stream(const uint8_t *data, uint16_t size, uint8_t format)
 {
-    int ret = sbot_player_load_data(data, size);
+    int ret = sbot_player_load_data(data, size, format);
     if (ret) RETURN_LOG(LOG_LVL_ERROR, ret, "[SBOT] SmartBot audio play stream load data failed %d\r\n", ret);
     smartbot_send_event(SBOT_EVENT_AUDIO_OUTPUT, NULL, 0);
     return 0;

@@ -16,7 +16,7 @@ int sbot_player_init(int (*on_event)(sbot_event_t, uint8_t *, uint16_t));
 int sbot_player_reset(void);
 int sbot_player_load_res_busy(void);
 int sbot_player_load_res(audio_res_t *res);
-int sbot_player_load_data(const uint8_t *data, uint16_t size);
+int sbot_player_load_data(const uint8_t *data, uint16_t size, uint8_t format);
 int sbot_player_push_frame(void);
 int sbot_player_set_volume(uint8_t vol);
 int sbot_player_get_volume(void);

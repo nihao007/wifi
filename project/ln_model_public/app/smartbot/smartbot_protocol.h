@@ -14,6 +14,7 @@ int sbot_proto_resync(void);
 void sbot_proto_input(uint8_t *data, uint16_t size);
 void sbot_proto_output_register(int (*on_output)(uint8_t *, uint16_t));
 void sbot_proto_on_event_register(int (*on_event)(sbot_event_t, uint8_t *, uint16_t));
+void sbot_proto_on_flowctrl_ready(bool (*is_io_ready)(void));
 
 int sbot_query_info(void);
 int sbot_query_confirm(bool succ);
@@ -21,6 +22,7 @@ int sbot_set_mic_config(void);
 int sbot_set_spk_config(void);
 int sbot_set_spk_volume(uint8_t volume);
 uint8_t sbot_get_spk_volume(void);
+int sbot_set_spk_format(uint8_t format);
 int sbot_set_spk_startstop(bool start);
 int sbot_set_spk_data(uint8_t *data, uint32_t size);
 int sbot_set_mic_onoff(bool on);

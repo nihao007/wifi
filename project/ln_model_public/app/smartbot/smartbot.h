@@ -5,6 +5,7 @@
 extern "C" {
 #endif
 
+#include "common.h"
 #include "audio_res.h"
 #include "smartbot_def.h"
 
@@ -12,13 +13,15 @@ int smartbot_init(void);
 
 void smartbot_on_output(int (*output)(uint8_t *, uint16_t));
 
+void smartbot_on_flowctrl_ready(bool (*is_io_ready)(void));
+
 void smartbot_on_ui_event(sbot_event_t event);
 
 void smartbot_proto_input(uint8_t *data, uint16_t size);
 
 int smartbot_audio_play_local(audio_res_id_t id);
 
-int smartbot_audio_play_stream(const uint8_t *data, uint16_t size);
+int smartbot_audio_play_stream(const uint8_t *data, uint16_t size, uint8_t format);
 
 int smartbot_audio_set_volume(uint8_t vol);
 

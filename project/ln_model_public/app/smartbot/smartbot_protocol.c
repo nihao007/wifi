@@ -12,6 +12,7 @@
 #define SBOT_FRAME_VER_RESP         (0x03)
 
 #define SBOT_RESEND_INTERVAL_MS     (80)
+#define SBOT_FCIO_INTERVAL_MS       (10)
 #define SBOT_TIMEOUT_INTERVAL_MS    (500)
 
 #define SBOT_FRAME_SIZE_MAX         (96)
@@ -20,8 +21,10 @@
 
 #define DEFARG(name, defval)        ((#name[0]) ? (name + 0) : defval)
 
-#define SBOT_FRAME_FLAG_ACK          (0x01 << 0)
+#define SBOT_FRAME_FLAG_NONE         (0x00)
 #define SBOT_FRAME_FLAG_URGENT       (0x01 << 1)
+#define SBOT_FRAME_FLAG_FC_ACK       (0x01 << 2)
+#define SBOT_FRAME_FLAG_FC_IO        (0x01 << 3)
 
 #ifndef MIN
     #define MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -69,8 +72,17 @@ typedef enum sbot_proto_event
     SBOT_PROTO_EVENT_RECV_RESPOND     = 0x04,
     SBOT_PROTO_EVENT_RECV_REPORT      = 0x05,
     SBOT_PROTO_EVENT_TIMEOUT          = 0x06,
+    SBOT_PROTO_EVENT_FC_IO_TMO        = 0x07,
 }
 sbot_proto_event_t;
+
+typedef enum sbot_flowctrl_type
+{
+    SBOT_FLOWCTRL_TYPE_NONE     = 0,
+    SBOT_FLOWCTRL_TYPE_ACK      = 1,
+    SBOT_FLOWCTRL_TYPE_IO       = 2,
+}
+sbot_flowctrl_type_t;
 
 typedef struct sbot_message
 {
@@ -101,8 +113,7 @@ sbot_frame_t;
 typedef struct sbot_frame_msg
 {
     sbot_frame_t *frame;
-    uint32_t ack :  1;
-    uint32_t     : 31;
+    sbot_flowctrl_type_t flowctrl;
 }
 sbot_frame_msg_t;
 
@@ -120,12 +131,13 @@ static ringbuffer_t rfifo_serial_rx;
 static uint8_t fifo_serial_buf[SBOT_FRAME_SIZE_MAX * 4] = {0};
 
 static OS_Queue_t q_frame_tx;
-static OS_Timer_t t_resend, t_timeout;
+static OS_Timer_t t_resend, t_timeout, t_flowctrl;
 static sbot_proto_pending_t _pending;
 static uint32_t _packet;
 
 static int (*_on_event)(sbot_event_t, uint8_t *, uint16_t);
 static int (*_on_output)(uint8_t *, uint16_t);
+static bool (*_is_io_fc_ready)(void) = NULL;
 
 static inline uint32_t sbot_le2be_u32(uint32_t le)
 {
@@ -177,7 +189,7 @@ static inline int sbot_proto_validate(sbot_frame_t * frame)
 
     if (chksum_calc != chksum_recv)
     {
-        LOG(LOG_LVL_ERROR, "[SBOT] SmartBot checksum failed [%02X:%02X], drop the frame\r\n", chksum_recv, chksum_calc);
+        LOG(LOG_LVL_ERROR, "[SBOTPROTO] SmartBot checksum failed [%02X:%02X], drop the frame\r\n", chksum_recv, chksum_calc);
         for (unsigned int i = 0; i < SBOT_FRAME_SIZE(frame->length) + sizeof(sbot_chksum_t); ++i)
         {
             LOG(LOG_LVL_ERROR, "%02X ", ((uint8_t *)frame)[i]);
@@ -195,7 +207,7 @@ static void sbot_subcmd_process(sbot_frame_t *frame)
     LN_ASSERT(frame);
     if (frame->length < 1)
     {
-        LOG(LOG_LVL_ERROR, "[SBOT] Subcmd length invalid.\r\n");
+        LOG(LOG_LVL_ERROR, "[SBOTPROTO] Subcmd length invalid.\r\n");
         return;
     }
     subcmd = frame->data[0];
@@ -229,7 +241,7 @@ static void sbot_subcmd_process(sbot_frame_t *frame)
             sbot_message_t message;
             if (!_pending.valid)
             {
-                LOG(LOG_LVL_ERROR, "[SBOT] No Pending subcmd while recv %02X, check the synchronization.\r\n", subcmd);
+                LOG(LOG_LVL_ERROR, "[SBOTPROTO] No Pending subcmd while recv %02X, check the synchronization.\r\n", subcmd);
                 break;
             }
             if (_pending.subcmd == subcmd)
@@ -238,19 +250,19 @@ static void sbot_subcmd_process(sbot_frame_t *frame)
                 if ((subcmd == SBOT_SUBCMD_SET_SPK_DATA) && (frame->data[1]))
                 {
                     struct sbot_cmd_spk_data_resp *resp = (struct sbot_cmd_spk_data_resp *)frame->data;
-                    LOG(LOG_LVL_ERROR, "[SBOT] Set spk data %08lX nak %d, trigger resend in %dms.\r\n", resp->pkt_cnt, resp->retcode, SBOT_RESEND_INTERVAL_MS);
+                    LOG(LOG_LVL_ERROR, "[SBOTPROTO] Set spk data %08lX nak %d, trigger resend in %dms.\r\n", resp->pkt_cnt, resp->retcode, SBOT_RESEND_INTERVAL_MS);
                     message.event = SBOT_PROTO_EVENT_RECV_NAK;
                 }
                 /* if subcmd is set offline config and retcode failed or cfgcmd mismatch */
                 else if ((subcmd == SBOT_SUBCMD_SET_OFFLINE_CONFIG) && ((frame->data[1] != _pending.cfgcmd) || frame->data[2]))
                 {
-                    LOG(LOG_LVL_ERROR, "[SBOT] Set offline config failed, %d %d %d.\r\n", frame->data[1], _pending.cfgcmd, frame->data[2]);
+                    LOG(LOG_LVL_ERROR, "[SBOTPROTO] Set offline config failed, %d %d %d.\r\n", frame->data[1], _pending.cfgcmd, frame->data[2]);
                     message.event = SBOT_PROTO_EVENT_RESEND;
                 }
                 /* if retcode failed */
                 else if ((subcmd != SBOT_SUBCMD_SET_OFFLINE_CONFIG) && frame->data[1])
                 {
-                    LOG(LOG_LVL_ERROR, "[SBOT] Set subcmd failed, %d %d.\r\n", frame->data[0], frame->data[1]);
+                    LOG(LOG_LVL_ERROR, "[SBOTPROTO] Set subcmd failed, %d %d.\r\n", frame->data[0], frame->data[1]);
                     message.event = SBOT_PROTO_EVENT_RESEND;
                 }
                 else
@@ -261,13 +273,13 @@ static void sbot_subcmd_process(sbot_frame_t *frame)
                     {
                         struct sbot_cmd_spk_data_resp *resp = (struct sbot_cmd_spk_data_resp *)frame->data;
                         if (resp->pkt_cnt != 0xFFFFFFFF)
-                            _on_event(SBOT_EVENT_PUSH_FRAME_DONE, NULL, 0);
+                            if (_on_event) _on_event(SBOT_EVENT_PUSH_FRAME_DONE, NULL, 0);
                     }
                 }
             }
             else
             {
-                LOG(LOG_LVL_ERROR, "[SBOT] Subcmd mismatch, resend immediately.\r\n");
+                LOG(LOG_LVL_ERROR, "[SBOTPROTO] Subcmd mismatch, resend immediately.\r\n");
                 message.event = SBOT_PROTO_EVENT_RESEND;
             }
             OS_QueueSend(&q_message, (const void *)&message, 0);
@@ -290,7 +302,7 @@ static void sbot_subcmd_process(sbot_frame_t *frame)
                     uint8_t *tmp = (uint8_t *)OS_Malloc(size);
                     int ret;
                     if (NULL == tmp) {
-                        LOG(LOG_LVL_ERROR, "[SBOT] SmartBot audio input malloc failed\r\n");
+                        LOG(LOG_LVL_ERROR, "[SBOTPROTO] SmartBot audio input malloc failed\r\n");
                         break;
                     }
                     memcpy(tmp, mic_data->data, size);
@@ -361,7 +373,7 @@ static void sbot_proto_process(void)
                 ret = sbot_protocol_head_check((sbot_frame_t *)cache);
                 if (ret)
                 {
-                    LOG(LOG_LVL_ERROR, "[SBOT] Serial frame head check failed. %d\r\n", ret);
+                    LOG(LOG_LVL_ERROR, "[SBOTPROTO] Serial frame head check failed. %d\r\n", ret);
                     ringbuffer_getchar(&rfifo_serial_rx, &tmp);
                     break;
                 }
@@ -369,7 +381,7 @@ static void sbot_proto_process(void)
                 payload_len = ((sbot_frame_t *)cache)->length;
                 if (payload_len > (ringbuffer_get_size(&rfifo_serial_rx) - sizeof(sbot_frame_t)))
                 {
-                    LOG(LOG_LVL_ERROR, "[SBOT] Serial frame length invalid.\r\n");
+                    LOG(LOG_LVL_ERROR, "[SBOTPROTO] Serial frame length invalid.\r\n");
                     ringbuffer_getchar(&rfifo_serial_rx, &tmp);
                     break;
                 }
@@ -401,7 +413,7 @@ static void sbot_proto_process(void)
 
                 if (sbot_proto_validate((sbot_frame_t *)(cache)))
                 {
-                    LOG(LOG_LVL_ERROR, "[SBOT] Serial frame checksum valid failed.\r\n");
+                    LOG(LOG_LVL_ERROR, "[SBOTPROTO] Serial frame checksum valid failed.\r\n");
                     ringbuffer_getchar(&rfifo_serial_rx, &tmp);
                     break;
                 }
@@ -444,11 +456,21 @@ static void sbot_proto_task_entry(void *arg)
             case SBOT_PROTO_EVENT_RECV_NAK:
                 OS_TimerStart(&t_resend);
                 break;
+            case SBOT_PROTO_EVENT_FC_IO_TMO:
+                if (NULL == frame_msg.frame || NULL == frame_msg.frame->data) {
+                    LOG(LOG_LVL_ERROR, "[SBOTPROTO] Last frame invalid in IO flowctrl timeout %p %p\r\n", frame_msg.frame, frame_msg.frame->data);
+                    break;
+                }
+                _pending.valid = 0;
+                if (_on_event && ((struct sbot_cmd_spk_data_resp *)frame_msg.frame->data)->pkt_cnt != 0xFFFFFFFF)
+                    _on_event(SBOT_EVENT_PUSH_FRAME_DONE, NULL, 0);
+                /* start the next transmission immediately */
+                goto __FREE_AND_SEND_NEW_FRAME;
             case SBOT_PROTO_EVENT_TIMEOUT:
             case SBOT_PROTO_EVENT_RESEND:
                 /* re-send the frame */
                 if (NULL == frame_msg.frame) {
-                    LOG(LOG_LVL_ERROR, "[SBOT] Re-Send Frame is NULL\r\n");
+                    LOG(LOG_LVL_ERROR, "[SBOTPROTO] Re-Send Frame is NULL\r\n");
                     break;
                 }
                 goto __SEND_FRAME;
@@ -467,12 +489,28 @@ __FREE_AND_SEND_NEW_FRAME:
                 if (_pending.subcmd == SBOT_SUBCMD_SET_OFFLINE_CONFIG) _pending.cfgcmd = frame_msg.frame->data[1];
 __SEND_FRAME:
                 if (!_on_output) break;
+                /* if flowctrl is not ready, start the timer and quit */
+                if ((frame_msg.flowctrl == SBOT_FLOWCTRL_TYPE_IO) && _is_io_fc_ready && !_is_io_fc_ready()) {
+                    OS_TimerStart(&t_resend);
+                    break;
+                }
+                if (OS_TimerIsActive(&t_resend)) OS_TimerStop(&t_resend);
                 _pending.valid = 1;
                 _on_output((uint8_t *)frame_msg.frame
                     , SBOT_FRAME_SIZE(sbot_be2le_u16(frame_msg.frame->length)) + sizeof(sbot_chksum_t)
                 );
-                if (frame_msg.ack) OS_TimerStart(&t_timeout);
-                else goto __FREE_AND_SEND_NEW_FRAME;
+                switch (frame_msg.flowctrl) {
+                    case SBOT_FLOWCTRL_TYPE_ACK:
+                        /* start the timeout timer to handle the ack timeout issues */
+                        OS_TimerStart(&t_timeout);
+                        break;
+                    case SBOT_FLOWCTRL_TYPE_IO:
+                        /* activate a flowctrl timer to resume the transmission after a flowctrl delay */
+                        OS_TimerStart(&t_flowctrl);
+                        break;
+                    default:
+                        goto __FREE_AND_SEND_NEW_FRAME;
+                }
                 break;
             default:
                 break;
@@ -491,6 +529,13 @@ static void sbot_timer_timeout_callback(void *arg)
 {
     (void)(arg);
     sbot_message_t message = {.event = SBOT_PROTO_EVENT_TIMEOUT};
+    OS_QueueSend(&q_message, (const void *)&message, 0);
+}
+
+static void sbot_timer_flowctrl_callback(void *arg)
+{
+    (void)(arg);
+    sbot_message_t message = {.event = SBOT_PROTO_EVENT_FC_IO_TMO};
     OS_QueueSend(&q_message, (const void *)&message, 0);
 }
 
@@ -522,13 +567,15 @@ static int _sbot_proto_send(uint8_t *data, uint16_t size, uint32_t flag)
     frame->length = sbot_le2be_u16(size);
 
     frame_msg.frame = frame;
-    frame_msg.ack = flag & SBOT_FRAME_FLAG_ACK ? 1 : 0;
+    if (flag & SBOT_FRAME_FLAG_FC_IO)       frame_msg.flowctrl = SBOT_FLOWCTRL_TYPE_IO;
+    else if (flag & SBOT_FRAME_FLAG_FC_ACK) frame_msg.flowctrl = SBOT_FLOWCTRL_TYPE_ACK;
+    else                                    frame_msg.flowctrl = SBOT_FLOWCTRL_TYPE_NONE;
     status = (flag & SBOT_FRAME_FLAG_URGENT) ? OS_QueueSendToFront(&q_frame_tx, (const void *)&frame_msg, SBOT_TIMEOUT_INTERVAL_MS) :
                       OS_QueueSend(&q_frame_tx, (const void *)&frame_msg, SBOT_TIMEOUT_INTERVAL_MS);
     if (OS_OK != status)
     {
         OS_Free(frame);
-        LOG(LOG_LVL_ERROR, "[SBOT] Frame tx push failed.\r\n");
+        LOG(LOG_LVL_ERROR, "[SBOTPROTO] Frame tx push failed.\r\n");
     }
 
     /* Attempt to trigger the transmission of existing data */
@@ -536,19 +583,20 @@ static int _sbot_proto_send(uint8_t *data, uint16_t size, uint32_t flag)
     status = OS_QueueSend(&q_message, (const void *)&message, 0);
     if (OS_OK != status)
     {
-        LOG(LOG_LVL_ERROR, "[SBOT] Event tx push failed.\r\n");
+        LOG(LOG_LVL_ERROR, "[SBOTPROTO] Event tx push failed.\r\n");
         return -1;
     }
 
     return 0;
 }
-#define sbot_proto_send(data, size, ...) _sbot_proto_send(data, size, (SBOT_FRAME_FLAG_ACK, ##__VA_ARGS__))
+#define sbot_proto_send(data, size, ...) _sbot_proto_send(data, size, (SBOT_FRAME_FLAG_FC_ACK, ##__VA_ARGS__))
 
 int sbot_proto_init(void)
 {
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_message, 16, sizeof(sbot_message_t)));
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_frame_tx, 16, sizeof(sbot_frame_msg_t)));
     LN_ASSERT(OS_OK == OS_TimerCreate(&t_resend, OS_TIMER_ONCE, sbot_timer_resend_callback, NULL, SBOT_RESEND_INTERVAL_MS));
+    LN_ASSERT(OS_OK == OS_TimerCreate(&t_flowctrl, OS_TIMER_ONCE, sbot_timer_flowctrl_callback, NULL, SBOT_FCIO_INTERVAL_MS));
     LN_ASSERT(OS_OK == OS_TimerCreate(&t_timeout, OS_TIMER_ONCE, sbot_timer_timeout_callback, NULL, SBOT_TIMEOUT_INTERVAL_MS));
 
     ringbuffer_init(&rfifo_serial_rx, fifo_serial_buf, sizeof(fifo_serial_buf));
@@ -561,7 +609,7 @@ int sbot_proto_init(void)
                 , 1*1024)
     );
 
-    LOG(LOG_LVL_INFO, "[SBOT] sbot_proto_init done\r\n");
+    LOG(LOG_LVL_INFO, "[SBOTPROTO] sbot_proto_init done\r\n");
 
     return 0;
 }
@@ -593,7 +641,7 @@ void sbot_proto_input(uint8_t *data, uint16_t size)
     wrsize = ringbuffer_put(&rfifo_serial_rx, data, size);
     if (wrsize != size)
     {
-        LOG(LOG_LVL_ERROR, "[SBOT] Serial fifo write failed {%d/%d}\r\n", wrsize, size);
+        LOG(LOG_LVL_ERROR, "[SBOTPROTO] Serial fifo write failed {%d/%d}\r\n", wrsize, size);
     }
 
     OS_ENABLE_INTERRUPTS();
@@ -602,7 +650,7 @@ void sbot_proto_input(uint8_t *data, uint16_t size)
 
     if (OS_OK != OS_QueueSend(&q_message, (const void *)&message, 0))
     {
-        LOG(LOG_LVL_ERROR, "[SBOT] Serial rx post failed.\r\n");
+        LOG(LOG_LVL_ERROR, "[SBOTPROTO] Serial rx post failed.\r\n");
     }
 }
 
@@ -614,6 +662,11 @@ void sbot_proto_output_register(int (*on_output)(uint8_t *, uint16_t))
 void sbot_proto_on_event_register(int (*on_event)(sbot_event_t, uint8_t *, uint16_t))
 {
     _on_event = on_event;
+}
+
+void sbot_proto_on_flowctrl_ready(bool (*is_io_ready)(void))
+{
+    _is_io_fc_ready = is_io_ready;
 }
 
 int sbot_query_info(void)
@@ -672,7 +725,7 @@ int sbot_set_spk_config(void)
         .sample_rate    = sbot_le2be_u32(16000),
         .bit            = 16,
         .volume         = CFG.sbot.volume,
-        .format         = 2,
+        .format         = CFG.sbot.format_spk,
         .max_send_len   = sbot_le2be_u32(520),
     };
 
@@ -703,6 +756,24 @@ uint8_t sbot_get_spk_volume(void)
     return CFG.sbot.volume;
 }
 
+int sbot_set_spk_format(uint8_t format)
+{
+    /**
+     * 0: PCM   Supported
+     * 1: SPEEX
+     * 2: OPUS  Supported
+     * 3: MP3
+     */
+    #define SUPPORT_FORMAT_MASK (0x5)
+    if ((0x1 << format) & (~SUPPORT_FORMAT_MASK))
+    {
+        LOG(LOG_LVL_ERROR, "[SBOTPROTO] Unsupported spk format %d\r\n", format);
+        return -1;
+    }
+    CFG.sbot.format_spk = format;
+    return sbot_set_spk_config();
+}
+
 int sbot_set_spk_startstop(bool start)
 {
     struct sbot_cmd_spk_data req_data =
@@ -712,7 +783,11 @@ int sbot_set_spk_startstop(bool start)
         .pkt_cnt    = 0xFFFFFFFF,
     };
     if (start) _packet = 0;
+#ifdef CONFIG_SMARTBOT_FLOWCTRL_USING_IO
+    return sbot_proto_send((uint8_t *)&req_data, sizeof(req_data), SBOT_FRAME_FLAG_FC_IO);
+#else
     return sbot_proto_send((uint8_t *)&req_data, sizeof(req_data));
+#endif
 }
 
 int sbot_set_spk_data(uint8_t *data, uint32_t size)
@@ -733,7 +808,12 @@ int sbot_set_spk_data(uint8_t *data, uint32_t size)
         memcpy(req_data->data, data, size);
     }
 
+#ifdef CONFIG_SMARTBOT_FLOWCTRL_USING_IO
+    int ret = sbot_proto_send((uint8_t *)req_data, frame_size, SBOT_FRAME_FLAG_FC_IO);
+#else
     int ret = sbot_proto_send((uint8_t *)req_data, frame_size);
+#endif
+
     OS_Free(req_data);
 
     return ret;

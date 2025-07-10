@@ -22,7 +22,7 @@ int server_send_abort_speaking(const char *reason);
 void server_on_connected(void (*cb)(bool connected));
 void server_on_active(void (*cb)(bool active));
 void server_on_network_error(void (*cb)(const char *message));
-void server_on_incoming_audio(void (*cb)(const uint8_t *data, uint16_t size));
+void server_on_incoming_audio(void (*cb)(const uint8_t *data, uint16_t size, uint8_t format));
 
 #ifdef SERVER_XIAOZHI
 int cli_license_check(void);

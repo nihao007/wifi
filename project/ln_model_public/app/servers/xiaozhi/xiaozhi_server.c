@@ -12,6 +12,7 @@
 
 #include "smartbot/smartbot.h"
 #include "audio/audio_buffer.h"
+#include "audio/audio_res.h"
 
 #include "mqtt_client.h"
 #include "cJSON.h"
@@ -20,6 +21,7 @@
 #include "configuration.h"
 #include "common.h"
 #include "server_interface.h"
+#include "mcp.h"
 
 #define AES_NONCE_CNT_SIZE          (16)
 #define AES_KEY_SIZE                (16)
@@ -141,7 +143,7 @@ static OS_Timer_t t_network;
 static void (*_on_connected)(bool connected) = NULL;
 static void (*_on_active)(bool active) = NULL;
 static void (*_on_network_error)(const char *message) = NULL;
-static void (*_on_incoming_audio)(const uint8_t *data, uint16_t size) = NULL;
+static void (*_on_incoming_audio)(const uint8_t *data, uint16_t size, uint8_t format) = NULL;
 
 static int server_message_send(server_event_t event, uint8_t *data, uint16_t size)
 {
@@ -226,6 +228,13 @@ static int _mqtt_send_async(uint8_t *data, uint16_t len, bool is_alloc)
 }
 #define mqtt_send_async(data, len, ...) _mqtt_send_async((uint8_t *)data, len, (true, ##__VA_ARGS__))
 
+int send_json_mcp_message_alloc(const char * payload, int max_alloc_size) {
+    char *json_str = OS_Malloc(max_alloc_size);
+    if (!json_str) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
+    snprintf(json_str, max_alloc_size, "{\"session_id\":\"%s\",\"type\":\"mcp\",\"payload\":%s}", g_xz_ctx.hello_rsp.session_id, payload);
+    return mqtt_send_async(json_str, strlen(json_str));
+}
+
 /**
  * @addtogroup Send Json message:   Client => Server
  * @{
@@ -234,35 +243,11 @@ static int send_json_hello_req(void)
 {
 #define HELLO_STR "{\"type\":\"hello\",\"version\":3,\"transport\":\"udp\", \
 \"audio_params\":{\"format\":\"opus\",\"sample_rate\":%d,\"channels\":1,\"frame_duration\":%d}, \
-\"features\":{\"consistent_sample_rate\":true}}"
+\"features\":{\"consistent_sample_rate\":true,\"mcp\":true}}"
     const int json_len = 220;
     char *json_str = OS_Malloc(json_len);
     if (!json_str) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
     snprintf(json_str, json_len, HELLO_STR, AUDIO_SAMPLE_RATE, AUDIO_FRAME_DURATION);
-    return mqtt_send_async(json_str, strlen(json_str));
-}
-
-static int send_json_iot_descriptors(char *session_id)
-{
-#define IOT_STR "{\"session_id\":\"%s\",\"type\":\"iot\",\"update\":true,\"descriptors\":\
-[{\"name\":\"Speaker\",\"description\":\"扬声器\",\"properties\":{\
-\"volume\":{\"description\":\"当前音量值\",\"type\":\"number\"}},\
-\"methods\":{\"SetVolume\":{\"description\":\"设置音量\",\
-\"parameters\":{\"volume\":{\"description\":\"0到100之间的整数\",\"type\":\"number\"}}}}}]}"
-    const int json_len = 350;
-    char *json_str = OS_Malloc(json_len);
-    if (!json_str) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
-    snprintf(json_str, json_len, IOT_STR, session_id);
-    return mqtt_send_async(json_str, strlen(json_str));
-}
-
-static int send_json_iot_states(char *session_id, uint8_t volumn)
-{
-#define IOT_STATE_STR "{\"session_id\":\"%s\",\"type\":\"iot\",\"update\":true,\"states\":[{\"name\":\"Speaker\",\"state\":{\"volume\":%d}}]}"
-    const int json_len = 120;
-    char *json_str = OS_Malloc(json_len);
-    if (!json_str) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
-    snprintf(json_str, json_len, IOT_STATE_STR, session_id, volumn);
     return mqtt_send_async(json_str, strlen(json_str));
 }
 
@@ -403,7 +388,7 @@ static int parse_json_iot(const char *json_str)
     }
 
     char *curr_session_id;
-    cJSON *session_id, *descriptors, *states, *commands;
+    cJSON *session_id, *descriptors, *states;
     cJSON *type = cJSON_GetObjectItem(json, "type");
     if (!type || !cJSON_IsString(type) || strcmp(type->valuestring, "iot") != 0) {
         goto __exit_err;
@@ -424,25 +409,6 @@ static int parse_json_iot(const char *json_str)
         //TODO:
         LOG(LOG_LVL_INFO, "[%s-%d] IoT:%s\r\n", __func__, __LINE__, states->valuestring);
     }
-
-    commands = cJSON_GetObjectItem(json, "commands");
-    if (commands && cJSON_IsArray(commands)) {
-        // 从commands数组中取出第一个item
-        cJSON *first_command = cJSON_GetArrayItem(commands, 0);
-        if (first_command && cJSON_IsObject(first_command)) {
-            // 取出parameters对象
-            cJSON *parameters = cJSON_GetObjectItem(first_command, "parameters");
-            if (parameters && cJSON_IsObject(parameters)) {
-                // 取出volume
-                cJSON *volume = cJSON_GetObjectItem(parameters, "volume");
-                if (volume && cJSON_IsNumber(volume)) {
-                    LOG(LOG_LVL_INFO, "[%s-%d] IoT: volume=%d\r\n", __func__, __LINE__, volume->valueint);
-                    smartbot_audio_set_volume(volume->valueint);
-                    send_json_iot_states(g_xz_ctx.hello_rsp.session_id, volume->valueint);
-                }
-            }
-        }
-    } 
 
     cJSON_Delete(json);
     return 0;
@@ -469,6 +435,8 @@ static int parse_mqtt_msg(const char *json_str)
             server_message_send(SERVER_EVENT_SESSION_GOODBYE, NULL, 0);
         } else if(strcmp(type->valuestring, "iot") == 0) {
             parse_json_iot(json_str);
+        } else if(strcmp(type->valuestring, "mcp") == 0) {
+            parse_json_mcp(json);
         } else {
             //TODO:
         }
@@ -682,8 +650,6 @@ static void server_task_entry(void *params)
                 audio_udp_init(&xz->udp, &xz->hello_rsp);
                 xz->audio.remote_seq = 0;
                 xz->is_session_valid = true;
-                send_json_iot_descriptors(g_xz_ctx.hello_rsp.session_id);
-                send_json_iot_states(g_xz_ctx.hello_rsp.session_id, CFG.sbot.volume);
                 if (_on_active) _on_active(true);
                 break;
             case SERVER_EVENT_SEND:
@@ -729,7 +695,7 @@ static void udp_rx_task_entry(void *params)
                 // LOG(LOG_LVL_INFO, "udp recv %d bytes.\r\n", rcv_size);
                 memset(temp_out, 0, sizeof(temp_out));
                 opus_packet_decrypt(&xz->aes, &xz->audio, udp_recv, rcv_size, temp_out);
-                if (_on_incoming_audio) _on_incoming_audio(temp_out, (rcv_size - 16));
+                if (_on_incoming_audio) _on_incoming_audio(temp_out, (rcv_size - 16), AUDIO_FORMAT_OPUS);
             }
             else
             {
@@ -828,7 +794,7 @@ void server_on_network_error(void (*cb)(const char *message))
     _on_network_error = cb;
 }
 
-void server_on_incoming_audio(void (*cb)(const uint8_t *data, uint16_t size))
+void server_on_incoming_audio(void (*cb)(const uint8_t *data, uint16_t size, uint8_t format))
 {
     _on_incoming_audio = cb;
 }

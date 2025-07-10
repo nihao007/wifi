@@ -31,6 +31,19 @@
 
 struct config CFG;
 
+#ifdef CONFIG_SMARTBOT_FLOWCTRL_USING_IO
+static void smartbot_flowctrl_io_init(void)
+{
+    gpio_init_t_def gpio_init = { .pin = CONFIG_SMARTBOT_FC_IO_PIN, };
+    hal_gpio_init(CONFIG_SMARTBOT_FC_IO_PORT, &gpio_init);
+}
+
+static bool smartbot_flowctrl_is_ready(void)
+{
+    return hal_gpio_pin_read(CONFIG_SMARTBOT_FC_IO_PORT, CONFIG_SMARTBOT_FC_IO_PIN) == CONFIG_SMARTBOT_FC_IO_ACTIVE_HIGH;
+}
+#endif /* CONFIG_SMARTBOT_FLOWCTRL_USING_IO */
+
 static void led_net_status_init(void)
 {
     gpio_init_t_def gpio_init = {0};
@@ -62,9 +75,9 @@ static void _ui_button_on_netcfg_event(sbot_event_t event)
     network_manager_clear_config();
 }
 
-static void _server_on_incoming_audio(const uint8_t *data, uint16_t size)
+static void _server_on_incoming_audio(const uint8_t *data, uint16_t size, uint8_t format)
 {
-    smartbot_audio_play_stream(data, size);
+    smartbot_audio_play_stream(data, size, format);
 }
 
 static void _server_on_network_error(const char *message)
@@ -191,6 +204,10 @@ void creat_usr_app_task(void)
     uart_async_on_incoming_data(_uart_on_incoming_data);
     uart_aysnc_init();
 
+#ifdef CONFIG_SMARTBOT_FLOWCTRL_USING_IO
+    smartbot_flowctrl_io_init();
+    smartbot_on_flowctrl_ready(smartbot_flowctrl_is_ready);
+#endif /* CONFIG_SMARTBOT_FLOWCTRL_USING_IO */
     smartbot_on_output(_uart_on_output);
     smartbot_init();
 

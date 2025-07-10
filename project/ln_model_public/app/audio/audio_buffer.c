@@ -14,6 +14,7 @@ typedef struct audio_list
 {
     list_t      list;
     uint16_t    size;
+    uint8_t     format;
     uint8_t     data[0];
 }
 audio_list_t;
@@ -84,7 +85,7 @@ int audio_buffer_deinit(void)
     return 0;
 }
 
-int audio_buffer_enqueue(const uint8_t *data, uint16_t size)
+int audio_buffer_enqueue(const uint8_t *data, uint16_t size, uint8_t format)
 {
     audio_list_t *block = NULL;
 
@@ -111,6 +112,7 @@ int audio_buffer_enqueue(const uint8_t *data, uint16_t size)
 
     memcpy(block->data, data, size);
     block->size = size;
+    block->format = format;
     list_insert_before(&_audio_head, &block->list);
 
 __EXIT:
@@ -119,7 +121,7 @@ __EXIT:
     return 0;
 }
 
-uint8_t *audio_buffer_peek(uint16_t *size)
+uint8_t *audio_buffer_peek(uint16_t *size, uint8_t *format)
 {
     audio_list_t *node = NULL;
 
@@ -137,6 +139,11 @@ uint8_t *audio_buffer_peek(uint16_t *size)
         *size = node->size;
     }
 
+    if (NULL != format)
+    {
+        *format = node->format;
+    }
+
     return node->data;
 }
 
@@ -147,7 +154,7 @@ int audio_buffer_dequeue(void)
 
     if (!_is_initialized) return -1;
 
-    data = audio_buffer_peek(NULL);
+    data = audio_buffer_peek(NULL, NULL);
     if (data == NULL)
     {
         return -1;

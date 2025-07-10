@@ -34,6 +34,7 @@ struct config_smartbot
 {
     char     version[12];
     uint8_t  volume;
+    uint8_t  format_spk;
     uint8_t  mic_dB;
 };
 

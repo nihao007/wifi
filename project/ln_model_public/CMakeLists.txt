@@ -67,6 +67,7 @@ set(PROJ_ALL_SRC
     app/servers/xiaozhi/hmac_mgmt.c
     app/servers/xiaozhi/ota_activate.c
     app/servers/xiaozhi/xiaozhi_server.c
+    app/servers/xiaozhi/mcp.c
     app/network/network_manager.c
     app/ota/ota_upgrade.c
     app/ota/ota_gx8006.c

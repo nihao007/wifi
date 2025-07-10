@@ -10,6 +10,7 @@ audio_res_t audio_res_netcfgdone =
   .base = audio_res_netcfgdone_data + 44,
   .end = audio_res_netcfgdone_data + sizeof(audio_res_netcfgdone_data),
   .framesize = 80,
+  .format = AUDIO_FORMAT_OPUS,
 };
 
 unsigned char audio_res_netcfgfailed_data[] = {
@@ -21,6 +22,7 @@ audio_res_t audio_res_netcfgfailed =
     .base = audio_res_netcfgfailed_data + 44,
     .end = audio_res_netcfgfailed_data + sizeof(audio_res_netcfgfailed_data),
     .framesize = 80,
+  .format = AUDIO_FORMAT_OPUS,
 };
 
 unsigned char audio_res_netcfg_data[] = {
@@ -32,6 +34,7 @@ audio_res_t audio_res_netcfg =
     .base = audio_res_netcfg_data + 44,
     .end = audio_res_netcfg_data + sizeof(audio_res_netcfg_data),
     .framesize = 80,
+  .format = AUDIO_FORMAT_OPUS,
 };
 
 unsigned char audio_res_wakeup_data[] = {
@@ -43,6 +46,7 @@ audio_res_t audio_res_wakeup =
   .base = audio_res_wakeup_data + 44,
   .end = audio_res_wakeup_data + sizeof(audio_res_wakeup_data),
   .framesize = 80,
+  .format = AUDIO_FORMAT_OPUS,
 };
 
 unsigned char audio_res_mode_vad_data[] = {
@@ -54,6 +58,7 @@ audio_res_t audio_res_mode_vad =
   .base = audio_res_mode_vad_data + 44,
   .end = audio_res_mode_vad_data + sizeof(audio_res_mode_vad_data),
   .framesize = 80,
+  .format = AUDIO_FORMAT_OPUS,
 };
 
 unsigned char audio_res_mode_longpress_data[] = {
@@ -65,6 +70,7 @@ audio_res_t audio_res_mode_longpress =
   .base = audio_res_mode_longpress_data + 44,
   .end = audio_res_mode_longpress_data + sizeof(audio_res_mode_longpress_data),
   .framesize = 80,
+  .format = AUDIO_FORMAT_OPUS,
 };
 
 unsigned char audio_res_mode_click_data[] = {
@@ -76,6 +82,7 @@ audio_res_t audio_res_mode_click =
   .base = audio_res_mode_click_data + 44,
   .end = audio_res_mode_click_data + sizeof(audio_res_mode_click_data),
   .framesize = 80,
+  .format = AUDIO_FORMAT_OPUS,
 };
 
 unsigned char audio_res_mode_awk_data[] = {
@@ -87,6 +94,7 @@ audio_res_t audio_res_mode_awk =
   .base = audio_res_mode_awk_data + 44,
   .end = audio_res_mode_awk_data + sizeof(audio_res_mode_awk_data),
   .framesize = 80,
+  .format = AUDIO_FORMAT_OPUS,
 };
 
 unsigned char audio_res_connected_data[] = {
@@ -98,6 +106,7 @@ audio_res_t audio_res_connected =
   .base = audio_res_connected_data + 44,
   .end = audio_res_connected_data + sizeof(audio_res_connected_data),
   .framesize = 80,
+  .format = AUDIO_FORMAT_OPUS,
 };
 
 unsigned char audio_res_batlow_data[] = {
@@ -109,6 +118,7 @@ audio_res_t audio_res_batlow =
   .base = audio_res_batlow_data + 44,
   .end = audio_res_batlow_data + sizeof(audio_res_batlow_data),
   .framesize = 80,
+  .format = AUDIO_FORMAT_OPUS,
 };
 
 static audio_res_t *audio_res_table[] = {

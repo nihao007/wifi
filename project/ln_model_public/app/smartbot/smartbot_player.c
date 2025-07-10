@@ -10,7 +10,8 @@ typedef struct sbot_player_common
 {
     int (*_on_event)(sbot_event_t, uint8_t *, uint16_t);
     uint32_t playing    :  1;
-    uint32_t            : 31;
+    uint32_t format     :  8;
+    uint32_t            : 23;
     OS_Timer_t t_idle;
 }
 sbot_player_common_t;
@@ -26,6 +27,7 @@ typedef struct sbot_local_player
     sbot_player_t player;
     uint8_t *end;
     uint8_t *curr;
+    uint8_t format;
     uint16_t framesize;
 }
 sbot_local_player_t;
@@ -33,6 +35,7 @@ sbot_local_player_t;
 typedef struct sbot_net_player
 {
     sbot_player_t player;
+    uint8_t format;
 }
 sbot_net_player_t;
 
@@ -66,6 +69,11 @@ static int sbot_player_push_frame_local(void)
 {
     audio_buffer_clear();
     if (!local_player.curr || !local_player.end) return -1;
+    if (comm.format != local_player.format)
+    {
+        sbot_set_spk_format(local_player.format);
+        comm.format = local_player.format;
+    }
     if (!comm.playing) sbot_player_start();
     if (local_player.curr + local_player.framesize <= local_player.end)
     {
@@ -81,12 +89,18 @@ static int sbot_player_push_frame_local(void)
 static int sbot_player_push_frame_net(void)
 {
     uint16_t size = 0;
+    uint8_t format = 0;
     uint8_t *data = NULL;
     int ret;
     if (!comm.playing && audio_buffer_block_cnt() < CONFIG_AUDIO_CACHING_SIZE) return 0;
-    data = audio_buffer_peek(&size);
+    data = audio_buffer_peek(&size, &format);
     if (NULL == data) return -1;
     /* audio frame is ready to be pushed to speaker */
+    if (comm.format != format)
+    {
+        sbot_set_spk_format(format);
+        comm.format = format;
+    }
     if (!comm.playing) sbot_player_start();
     OS_TimerChangePeriod(&comm.t_idle, CONFIG_AUDIO_STREAM_IDLE_TIME);
     ret = sbot_set_spk_data(data, size);
@@ -132,13 +146,14 @@ int sbot_player_load_res(audio_res_t *res)
     local_player.end = res->end;
     local_player.curr = res->base;
     local_player.framesize = res->framesize;
+    local_player.format = res->format;
     return 0;
 }
 
-int sbot_player_load_data(const uint8_t *data, uint16_t size)
+int sbot_player_load_data(const uint8_t *data, uint16_t size, uint8_t format)
 {
     if (NULL == data || size == 0) return -1;
-    return audio_buffer_enqueue(data, size);
+    return audio_buffer_enqueue(data, size, format);
 }
 
 int sbot_player_push_frame(void)

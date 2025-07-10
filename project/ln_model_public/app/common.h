@@ -6,6 +6,8 @@ extern "C" {
 #endif
 
 #include <osal.h>
+#include <stdint.h>
+#include <stdbool.h>
 #include <ln_compiler.h>
 #include "utils/debug/log.h"
 #include "utils/debug/ln_assert.h"
@@ -19,6 +21,23 @@ extern "C" {
 #define CONFIG_LICENSE_ENABLE               (0)
 #define CONFIG_LICENSE_ERASE                (0)
 #define CONFIG_OTA_ENABLE                   (0)
+/** @} */
+
+/**
+ * @addtogroup smartbot
+ * @{
+ */
+#ifdef CONFIG_SERVER_IMPL_XUNFEI
+    #define CONFIG_SMARTBOT_FLOWCTRL_USING_IO
+#else
+    #define CONFIG_SMARTBOT_FLOWCTRL_USING_ACK
+#endif
+
+#ifdef CONFIG_SMARTBOT_FLOWCTRL_USING_IO
+    #define CONFIG_SMARTBOT_FC_IO_PORT                      (GPIOA_BASE)
+    #define CONFIG_SMARTBOT_FC_IO_PIN                       (GPIO_PIN_5)
+    #define CONFIG_SMARTBOT_FC_IO_ACTIVE_HIGH               (1)
+#endif
 /** @} */
 
 #ifdef __cplusplus
