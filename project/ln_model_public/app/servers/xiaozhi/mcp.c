@@ -63,7 +63,7 @@ static mcp_tool_t mcp_tools[] = {
                 .name = "volume",
                 .type = kPropertyTypeInteger,
                 .has_min_value = true,
-                .min_value = 0,
+                .min_value = 10,
                 .has_max_value = true,
                 .max_value = 100
             }

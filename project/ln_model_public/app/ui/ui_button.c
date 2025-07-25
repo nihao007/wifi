@@ -64,7 +64,7 @@ int ui_button_init(void)
     button_init(&btn_netcfg, read_button_GPIO, 0, btn_id_netcfg);
     button_init(&btn_awk, read_button_GPIO, 0, btn_id_awk);
 
-    button_attach(&btn_netcfg, LONG_PRESS_START, on_btn_netcfg_longpressed);
+    button_attach(&btn_netcfg, LONG_PRESS_HOLD, on_btn_netcfg_longpressed);
 
     button_attach(&btn_awk, PRESS_UP,         on_btn_awk_released);
     button_attach(&btn_awk, SINGLE_CLICK,     on_btn_awk_single_clicked);

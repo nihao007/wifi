@@ -22,6 +22,7 @@ struct smartbot_mode
     uint16_t vad;
     bool     mic;
     bool     awk;
+    bool     tmo;
     audio_res_id_t res;
 
     /* function */

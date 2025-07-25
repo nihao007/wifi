@@ -142,6 +142,7 @@ static OS_Timer_t t_network;
 
 static void (*_on_connected)(bool connected) = NULL;
 static void (*_on_active)(bool active) = NULL;
+static void (*_on_transmit_done)(bool succ) = NULL;
 static void (*_on_network_error)(const char *message) = NULL;
 static void (*_on_incoming_audio)(const uint8_t *data, uint16_t size, uint8_t format) = NULL;
 
@@ -190,10 +191,12 @@ static int opus_packet_decrypt(aes_param_t *aes, audio_param_t *audio, uint8_t *
     uint32_t sequence  = ntohl(*(uint32_t*)&data_in[12]);
     if (sequence < audio->remote_seq) {
         LOG(LOG_LVL_INFO, "RecvOPUS old seq: %ld, expected: %ld\r\n", sequence, audio->remote_seq);
+        if (_on_transmit_done) _on_transmit_done(false);
         return -2;
     }
     if (sequence != audio->remote_seq + 1) {
         LOG(LOG_LVL_INFO, "RecvOPUS with wrong seq: %ld, expected: %ld\r\n", sequence, audio->remote_seq + 1);
+        if (_on_transmit_done) _on_transmit_done(false);
     }
     audio->remote_seq = sequence;
 
@@ -275,7 +278,7 @@ static int send_json_abort_speaking(char *session_id, const char *reason)
 {
 #define LISTEN_ABORT_STR "{\"session_id\":\"%s\",\"type\":\"abort\"}"
 #define LISTEN_ABORT_REASON_STR "{\"session_id\":\"%s\",\"type\":\"abort\",\"reason\":\"%s\"}"
-    const int json_len = 60 + strlen(reason);
+    const int json_len = 60 + (reason ? strlen(reason) : 0);
     char *json_str = OS_Malloc(json_len);
     if (!json_str) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
     if (reason) {
@@ -532,6 +535,7 @@ static void audio_40ms_80byte_send(const uint8_t *buf, uint16_t len)
     uint8_t *send_buf = buf_out;
     uint16_t send_len = len + 16;
     int ret = sendto(g_xz_ctx.udp.socket, send_buf, send_len, 0, (struct sockaddr*)&g_xz_ctx.udp._to, sizeof(struct sockaddr_in));
+    if (_on_transmit_done) _on_transmit_done((ret >= 0));
     if(ret < 0) {
         LOG(LOG_LVL_INFO, "Send data error!\r\n");
     } else {
@@ -709,8 +713,12 @@ static void udp_rx_task_entry(void *params)
 
 int server_init(void)
 {
+    static bool _inited = false;
     static OS_Thread_t g_ser_task_thread;
     static OS_Thread_t g_udp_rx_task_thread;
+
+    if (_inited) return 0;
+    _inited = true;
 
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_message, 24, sizeof(server_message_t)));
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_tx, 16, sizeof(tx_packet_t)));
@@ -779,22 +787,8 @@ int server_send_abort_speaking(const char *reason)
     return send_json_abort_speaking(g_xz_ctx.hello_rsp.session_id, reason);
 }
 
-void server_on_connected(void (*cb)(bool connected))
-{
-    _on_connected = cb;
-}
-
-void server_on_active(void (*cb)(bool active))
-{
-    _on_active = cb;
-}
-
-void server_on_network_error(void (*cb)(const char *message))
-{
-    _on_network_error = cb;
-}
-
-void server_on_incoming_audio(void (*cb)(const uint8_t *data, uint16_t size, uint8_t format))
-{
-    _on_incoming_audio = cb;
-}
+void server_on_connected(void (*cb)(bool connected)) { _on_connected = cb; }
+void server_on_active(void (*cb)(bool active)) { _on_active = cb; }
+void server_on_transmit_done(void (*cb)(bool succ)) { _on_transmit_done = cb; }
+void server_on_network_error(void (*cb)(const char *message)) { _on_network_error = cb; }
+void server_on_incoming_audio(void (*cb)(const uint8_t *data, uint16_t size, uint8_t format)) { _on_incoming_audio = cb;}

@@ -44,7 +44,7 @@
         if(buffer == NULL) { return rws_false; }
 
 
-#if defined(WEBSOCKET_DEBUG)
+#if defined(WEBSOCKET_DEBUG) && WEBSOCKET_DEBUG == 1
 #define DBG(format, ...) LOG(1, "[WS]" format, ##__VA_ARGS__); \
                          LOG(1, "\r\n");
 #else

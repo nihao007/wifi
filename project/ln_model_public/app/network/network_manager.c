@@ -57,7 +57,6 @@ wifi_sta_connect_t g_connect = {
     .ssid    = g_sta_ssid,
     .pwd     = g_sta_pwd,
 #else
-//    .ssid    = "TP-LINK_2F08",
     .ssid    = "TP-LINK_C0DE",
     .pwd     = "12345678",
 #endif
@@ -74,6 +73,7 @@ typedef struct {
 static OS_Queue_t _msg_queue;
 
 static void (*_on_netconfig_start_cb)(void);
+static void (*_on_netconfig_ready_cb)(void);
 static void (*_on_netconfig_succeed_cb)(void);
 static void (*_on_netconfig_failed_cb)(void);
 static void (*_on_net_connected_cb)(void);
@@ -361,6 +361,10 @@ void network_manager_init(void)
         ble_app_task_creat();   //BLE task
         netconfig_task_creat(); //net config task
     }
+    else
+    {
+        if (_on_netconfig_ready_cb) _on_netconfig_ready_cb();
+    }
 }
 
 void network_manager_clear_config(void)
@@ -370,6 +374,7 @@ void network_manager_clear_config(void)
 }
 
 void network_manager_on_netconfig_start(void(* cb)(void)) { _on_netconfig_start_cb = cb; }
+void network_manager_on_netconfig_ready(void (*cb)(void)) { _on_netconfig_ready_cb = cb; }
 void network_manager_on_netconfig_succeed(void (*cb)(void)) { _on_netconfig_succeed_cb = cb; }
 void network_manager_on_netconfig_failed(void (*cb)(void)) { _on_netconfig_failed_cb = cb; }
 void network_manager_on_net_connected(void (*cb)(void)) { _on_net_connected_cb = cb; }

@@ -14,6 +14,7 @@ void network_manager_init(void);
 void network_manager_clear_config(void);
 
 void network_manager_on_netconfig_start(void (*cb)(void));
+void network_manager_on_netconfig_ready(void (*cb)(void));
 void network_manager_on_netconfig_succeed(void (*cb)(void));
 void network_manager_on_netconfig_failed(void (*cb)(void));
 

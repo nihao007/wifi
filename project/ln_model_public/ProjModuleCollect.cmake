@@ -75,6 +75,11 @@ include_directories(${COMP_MBEDTLS_DIR}/port_ln/include)
 list(APPEND MODULE_SRC ${MBEDTLS_SRC})
 list(APPEND MODULE_SRC ${MBEDTLS_WRAPPER_SRC})
 
+###################################  websocket    ################################
+file(GLOB_RECURSE  WEBSOCKET_SRC  ${LN_SDK_ROOT}/components/net/websocket_yocop/src/*.c)
+include_directories(${LN_SDK_ROOT}/components/net/websocket_yocop/include)
+list(APPEND MODULE_SRC ${WEBSOCKET_SRC})
+
 ###################################  aws    ####################################
 set(AWS_SRC
     ${COMP_AWS_DIR}/aws_port/posix_compat/clock_freertos.c
@@ -101,6 +106,7 @@ set(UTILS_SRC
     ${COMP_UTILS_DIR}/reboot_trace/reboot_trace.c
     ${COMP_UTILS_DIR}/runtime/runtime.c
     ${COMP_UTILS_DIR}/setting/setting.c
+    ${COMP_UTILS_DIR}/small_mem/small_mem/src/smem.c
     ${COMP_UTILS_DIR}/power_mgmt/ln_pm.c
 
     ${COMP_UTILS_DIR}/ln_psk_calc.c
@@ -121,6 +127,7 @@ set(UTILS_SRC
 include_directories(${COMP_UTILS_DIR})
 include_directories(${COMP_UTILS_DIR}/runtime)
 include_directories(${COMP_UTILS_DIR}/setting)
+include_directories(${COMP_UTILS_DIR}/small_mem)
 include_directories(${COMP_UTILS_DIR}/reboot_trace)
 include_directories(${COMP_UTILS_DIR}/fifo)
 include_directories(${COMP_UTILS_DIR}/debug)

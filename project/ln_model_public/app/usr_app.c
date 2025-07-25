@@ -5,6 +5,7 @@
 #include "hal/hal_flash.h"
 #include "drv_adc_measure.h"
 #include "utils/power_mgmt/ln_pm.h"
+#include "utils/reboot_trace/reboot_trace.h"
 #include "ln_nvds.h"
 #include "ln_utils.h"
 #include "wifi.h"
@@ -13,6 +14,7 @@
 #include "usr_app.h"
 #include "usr_ble_app.h"
 #include "network_manager.h"
+#include "network_monitor.h"
 #include "server_interface.h"
 #include "ota.h"
 #include "smartbot.h"
@@ -29,7 +31,13 @@
 #define CONFIG_NET_STATUS_PORT              (GPIOA_BASE)
 #define CONFIG_NET_STATUS_PIN               (GPIO_PIN_11)
 
-struct config CFG;
+struct config CFG =
+{
+    .sbot =
+    {
+        .format_spk = AUDIO_FORMAT_OPUS,
+    },
+};
 
 #ifdef CONFIG_SMARTBOT_FLOWCTRL_USING_IO
 static void smartbot_flowctrl_io_init(void)
@@ -71,8 +79,40 @@ static void _ui_button_on_awk_event(sbot_event_t event)
 
 static void _ui_button_on_netcfg_event(sbot_event_t event)
 {
-    LOG(LOG_LVL_INFO, "[APP] ui_button_on_netcfg_event: %d\r\n", event);
-    network_manager_clear_config();
+    static int press_cnt = 0;
+    if (press_cnt++ >= 200)
+    {
+        LOG(LOG_LVL_INFO, "[APP] ui_button_on_netcfg_event: %d\r\n", event);
+        network_manager_clear_config();
+        LOG(LOG_LVL_INFO, "[APP] NET Config start, system reboot...\r\n");
+        ln_chip_reboot();
+        while(1);
+    }
+}
+
+static void _smartbot_on_wakeup(void)
+{
+    server_send_abort_speaking(NULL);
+}
+
+static void _smartbot_on_mode_switch(void)
+{
+    server_send_abort_speaking(NULL);
+}
+
+static void _smartbot_on_audio_record_start(void)
+{
+    server_send_start_listening();
+}
+
+static void _smartbot_on_audio_record_data(uint8_t *data, uint16_t size)
+{
+    server_send_audio(data, size);
+}
+
+static void _smartbot_on_audio_record_stop(void)
+{
+    server_send_stop_listening();
 }
 
 static void _server_on_incoming_audio(const uint8_t *data, uint16_t size, uint8_t format)
@@ -87,13 +127,19 @@ static void _server_on_network_error(const char *message)
 
 static void _server_on_connected(bool connected)
 {
-    if (connected) smartbot_audio_play_local(AUDIO_RES_CONNECTED);
+    LOG(LOG_LVL_ERROR, "[APP] network connected: %d\r\n", connected);
+    network_monitor_invoke(connected ? NET_EVENT_CONNECT : NET_EVENT_DISCONNECT);
 }
 
 static void _server_on_active(bool active)
 {
     if (active) hal_gpio_pin_reset(CONFIG_NET_STATUS_PORT, CONFIG_NET_STATUS_PIN);
     else hal_gpio_pin_set(CONFIG_NET_STATUS_PORT, CONFIG_NET_STATUS_PIN);
+}
+
+static void _server_on_transmit_done(bool succ)
+{
+    network_monitor_invoke(succ ? NET_EVENT_SEND_OK : NET_EVENT_SEND_NG);
 }
 
 #if defined(CONFIG_OTA_ENABLE) && CONFIG_OTA_ENABLE
@@ -124,6 +170,7 @@ static void _ota_upgrade_on_check_done(void)
     server_on_network_error(_server_on_network_error);
     server_on_connected(_server_on_connected);
     server_on_active(_server_on_active);
+    server_on_transmit_done(_server_on_transmit_done);
     server_init();
 }
 
@@ -141,15 +188,40 @@ static void _ota_activate_on_activated(void)
 #endif /* CONFIG_OTA_ENABLE */
 }
 
+static void _network_monitor_on_anomaly(void)
+{
+    LOG(LOG_LVL_INFO, "[APP] netmonitor anomaly\r\n");
+    smartbot_audio_play_local(AUDIO_RES_NETANOMALY);
+}
+
+static void _network_monitor_on_connected(void)
+{
+    LOG(LOG_LVL_INFO, "[APP] netmonitor connected\r\n");
+    smartbot_audio_play_local(AUDIO_RES_CONNECTED);
+}
+
+static void _network_monitor_on_unstable(void)
+{
+    LOG(LOG_LVL_INFO, "[APP] netmonitor unstable\r\n");
+    smartbot_audio_play_local(AUDIO_RES_NETUNSTABLE);
+}
+
 static void _network_manager_on_netconfig_start(void)
 {
     LOG(LOG_LVL_INFO, "[APP] netconfig start\r\n");
     smartbot_audio_play_local(AUDIO_RES_NETCFG);
 }
 
+static void _network_manager_on_netconfig_ready(void)
+{
+    LOG(LOG_LVL_INFO, "[APP] netconfig ready\r\n");
+    smartbot_load_mode();
+}
+
 static void _network_manager_on_net_connected(void)
 {
     LOG(LOG_LVL_INFO, "[APP] netconfig connected\r\n");
+    smartbot_load_mode();
 #if defined(CONFIG_LICENSE_ENABLE) && CONFIG_LICENSE_ENABLE
     ota_activate_on_activated(_ota_activate_on_activated);
     ota_activate_init();
@@ -209,13 +281,23 @@ void creat_usr_app_task(void)
     smartbot_on_flowctrl_ready(smartbot_flowctrl_is_ready);
 #endif /* CONFIG_SMARTBOT_FLOWCTRL_USING_IO */
     smartbot_on_output(_uart_on_output);
+    smartbot_on_wakeup(_smartbot_on_wakeup);
+    smartbot_on_mode_switch(_smartbot_on_mode_switch);
+    smartbot_on_audio_record_start(_smartbot_on_audio_record_start);
+    smartbot_on_audio_record_data(_smartbot_on_audio_record_data);
+    smartbot_on_audio_record_stop(_smartbot_on_audio_record_stop);
     smartbot_init();
 
     ui_button_on_awk_event(_ui_button_on_awk_event);
     ui_button_on_netcfg_event(_ui_button_on_netcfg_event);
     ui_button_init();
 
+    network_monitor_on_anomaly(_network_monitor_on_anomaly);
+    network_monitor_on_connected(_network_monitor_on_connected);
+    network_monitor_on_unstable(_network_monitor_on_unstable);
+
     network_manager_on_netconfig_start(_network_manager_on_netconfig_start);
+    network_manager_on_netconfig_ready(_network_manager_on_netconfig_ready);
     network_manager_on_net_connected(_network_manager_on_net_connected);
     network_manager_init();
 
@@ -232,7 +314,7 @@ void creat_usr_app_task(void)
 
     /* print sdk version */
     {
-        LOG(LOG_LVL_INFO, "LN882H SDK Ver: %s [build time:%s][0x%08lx]\r\n",
-                LN882H_SDK_VERSION_STRING, LN882H_SDK_BUILD_DATE_TIME, LN882H_SDK_VERSION);
+        LOG(LOG_LVL_INFO, "[APP] Voice_WiFi_Solution SDK Ver: v%s [build time:%s][0x%08lx]\r\n",
+                VERSION_STRING, LN882H_SDK_BUILD_DATE_TIME, LN882H_SDK_VERSION);
     }
 }

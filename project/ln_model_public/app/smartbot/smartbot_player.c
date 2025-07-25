@@ -49,12 +49,14 @@ static sbot_net_player_t    net_player      = { .player = { .push_frame = sbot_p
 static int sbot_player_start(void)
 {
     comm.playing = 1;
+    LOG(LOG_LVL_INFO, "[SBPLAYER] ------------------------------ Start playing -----------------------------\r\n");
     return sbot_set_spk_startstop(1);
 }
 
 static int sbot_player_stop(void)
 {
     comm.playing = 0;
+    LOG(LOG_LVL_INFO, "[SBPLAYER] ------------------------------ Stop playing ------------------------------\r\n");
     return sbot_set_spk_startstop(0);
 }
 
@@ -143,8 +145,8 @@ int sbot_player_load_res(audio_res_t *res)
     if (NULL == res) return -1;
     /* busy playing */
     if (sbot_player_load_res_busy()) return -1;
-    local_player.end = res->end;
-    local_player.curr = res->base;
+    local_player.end = (uint8_t *)res->end;
+    local_player.curr = (uint8_t *)res->base;
     local_player.framesize = res->framesize;
     local_player.format = res->format;
     return 0;

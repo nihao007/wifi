@@ -450,7 +450,7 @@ int cli_license_check(void)
     uart_aysnc_init();
     uart_async_on_incoming_data(ln_serial_rx_callbcak);
 
-    LN_ASSERT(0 != OS_QueueCreate(&g_uart_rx_queue, 16, sizeof(uart_blob_t)));
-    LN_ASSERT(0 != OS_ThreadCreate(&ate_cli_thr, "cli", ate_cli_thr_entry, NULL, OS_PRIORITY_NORMAL, 4*512));
+    LN_ASSERT(OS_OK == OS_QueueCreate(&g_uart_rx_queue, 16, sizeof(uart_blob_t)));
+    LN_ASSERT(OS_OK == OS_ThreadCreate(&ate_cli_thr, "cli", ate_cli_thr_entry, NULL, OS_PRIORITY_NORMAL, 4*512));
     return 0;
 }

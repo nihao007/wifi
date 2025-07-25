@@ -265,5 +265,9 @@ a lot of data that needs to be copied, this should be set high. */
   #define CHECKSUM_GEN_ICMP               1
 #endif
 
-#endif /* __LWIP_CFG_H__ */
+/* ---------- SNTP options ----------*/
+extern void sntp_manager_set_time(uint32_t sntp_time);
+#define LWIP_DHCP_MAX_NTP_SERVERS       1
+#define SNTP_SET_SYSTEM_TIME            sntp_manager_set_time
 
+#endif /* __LWIP_CFG_H__ */

@@ -15,6 +15,7 @@ static void on_mode_conv_selected(sbot_mode_t *mode_inst)
     sbot_set_vad_onoff_or_threshold(mode_inst->vad);
     sbot_set_awk_onoff(mode_inst->awk);
     sbot_set_mic_onoff(mode_inst->mic);
+    if (mode_inst->tmo) sbot_set_deactivate();
     sysparam_store(SBOT_MODE_KEY, (const void *)&_this_mode_index, sizeof(_this_mode_index));
 }
 
@@ -174,6 +175,7 @@ static sbot_mode_t sbot_mode_awk_conv =
     .vad = 1,
     .awk = 1,
     .mic = 0,
+    .tmo = 1,
     .on_ui_event = on_kws_conv_ui_event,
     .res = AUDIO_RES_MODE_AWK,
     .on_selected = on_mode_conv_selected,

@@ -27,6 +27,7 @@
 #include "rws_memory.h"
 #include "rws_string.h"
 #include "assert.h"
+#include MBEDTLS_CONFIG_FILE
 
 #define READ_TIMEOUT_MS     2000
 #define WRITE_TIMEOUT_MS    1500
@@ -301,7 +302,7 @@ static uint32_t calculateElapsedTime( uint32_t later, uint32_t start )
 {
     return later - start;
 }
-uint32_t Clock_GetTimeMs( void )
+static uint32_t Clock_GetTimeMs( void )
 {
     return ( uint32_t )xTaskGetTickCount() * 1000 / configTICK_RATE_HZ;;
 }
@@ -1257,7 +1258,7 @@ void rws_socket_check_write_error(rws_socket s, int error_num)
 static void _rws_debug( void *ctx, int level, const char *file, int line, const char *str )
 {
     ((void) ctx); ((void) level);
-    LOG(LOG_LVL_INFO, "%s:%04d: %s\r\n", file, line, str);
+    LOG(LOG_LVL_INFO, "%s:%04d: %s\r", file, line, str);
 }
 
 int rws_ssl_conn(rws_socket s)

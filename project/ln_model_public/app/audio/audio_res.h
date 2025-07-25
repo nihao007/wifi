@@ -6,15 +6,7 @@ extern "C" {
 #endif
 
 #include <stdint.h>
-
-typedef enum audio_format
-{
-    AUDIO_FORMAT_PCM     = 0,
-    AUDIO_FORMAT_SPEEX   = 1,
-    AUDIO_FORMAT_OPUS    = 2,
-    AUDIO_FORMAT_MP3     = 3,
-}
-audio_format_t;
+#include "common.h"
 
 typedef struct audio_res
 {
@@ -29,10 +21,13 @@ audio_res_t;
 typedef enum
 {
     AUDIO_RES_BATLOW = 0,
+    AUDIO_RES_FMT_NOT_SUPPORT,
     AUDIO_RES_CONNECTED,
     AUDIO_RES_NETCFG,
     AUDIO_RES_NETCFGDONE,
     AUDIO_RES_NETCFGFAILED,
+    AUDIO_RES_NETUNSTABLE,
+    AUDIO_RES_NETANOMALY,
     AUDIO_RES_WAKEUP,
     AUDIO_RES_MODE_AWK,
     AUDIO_RES_MODE_CLICK,

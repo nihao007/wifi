@@ -3,7 +3,6 @@
 #include "smartbot_modes.h"
 #include "smartbot_player.h"
 #include "smartbot_protocol.h"
-#include "server_interface.h"
 #include "configuration.h"
 
 typedef struct sbot_message
@@ -16,6 +15,12 @@ sbot_message_t;
 
 static OS_Thread_t task_sbot;
 static OS_Queue_t  q_message, q_res;
+
+static void (*on_sbot_wakeup)(void);
+static void (*on_sbot_mode_switch)(void);
+static void (*on_sbot_on_record_start)(void);
+static void (*on_sbot_on_record_data)(uint8_t *data, uint16_t size);
+static void (*on_sbot_on_record_stop)(void);
 
 static inline int smartbot_send_event(sbot_event_t event, uint8_t *data, uint16_t size)
 {
@@ -49,8 +54,6 @@ static void smartbot_task_entry(void *arg)
                 sbot_query_info();
                 sbot_set_mic_config();
                 sbot_set_spk_config();
-                sbot_mode_load();
-                smartbot_send_event(SBOT_EVENT_SET_MODE, NULL, 0);
                 state = SBOT_STATE_READY;
                 break;
             }
@@ -83,7 +86,7 @@ static void smartbot_task_entry(void *arg)
                     case SBOT_EVENT_EXTERNAL_WAKEUP:
                         MODE_CALL(sbot_mode_get(), on_conv_start);
                         smartbot_audio_play_local(AUDIO_RES_WAKEUP);
-                        server_connect();
+                        if (on_sbot_wakeup) on_sbot_wakeup();
                         LOG(LOG_LVL_INFO, "[SBOT] --------------------------------- wake up --------------------------------\r\n");
                         break;
                     case SBOT_EVENT_EXTERNAL_SHUTDOWN:
@@ -92,6 +95,7 @@ static void smartbot_task_entry(void *arg)
                         break;
                     case SBOT_EVENT_SWITCH_MODE:
                         sbot_mode_switch();
+                        if (on_sbot_mode_switch) on_sbot_mode_switch();
                         __attribute__((fallthrough));
                     case SBOT_EVENT_SET_MODE:
                         MODE_CALL(sbot_mode_get(), on_selected);
@@ -99,7 +103,7 @@ static void smartbot_task_entry(void *arg)
                         LOG(LOG_LVL_INFO, "[SBOT] -------------------------------- set mode --------------------------------\r\n");
                         break;
                     case SBOT_EVENT_AUDIO_INPUT_BEGIN:
-                        server_send_start_listening();
+                        if (on_sbot_on_record_start) on_sbot_on_record_start();
                         MODE_CALL(sbot_mode_get(), on_mic_start);
                         break;
                     case SBOT_EVENT_AUDIO_INPUT:
@@ -107,13 +111,11 @@ static void smartbot_task_entry(void *arg)
                             LOG(LOG_LVL_ERROR, "[SBOT] Audio input data is NULL\r\n");
                             break;
                         }
-                        if (server_send_audio(message.data, message.size)) {
-                            LOG(LOG_LVL_ERROR, "[SBOT] Audio input send failed\r\n");
-                        }
+                        if (on_sbot_on_record_data) on_sbot_on_record_data(message.data, message.size);
                         break;
                     case SBOT_EVENT_AUDIO_INPUT_FIN:
                         MODE_CALL(sbot_mode_get(), on_mic_stop);
-                        server_send_stop_listening();
+                        if (on_sbot_on_record_stop) on_sbot_on_record_stop();
                         break;
                     case SBOT_EVENT_PUSH_FRAME_DONE:
                     case SBOT_EVENT_AUDIO_OUTPUT:
@@ -159,7 +161,7 @@ int smartbot_init(void)
                 , smartbot_task_entry
                 , NULL
                 , OS_PRIORITY_NORMAL
-                , 1*1024)
+                , 2*1024)
     );
 
     LOG(LOG_LVL_INFO, "[SBOT] smartbot_init done\r\n");
@@ -180,6 +182,31 @@ void smartbot_on_flowctrl_ready(bool (*is_io_ready)(void))
 void smartbot_on_ui_event(sbot_event_t event)
 {
     sbot_mode_on_event(event);
+}
+
+void smartbot_on_wakeup(void (*cb)(void))
+{
+    on_sbot_wakeup = cb;
+}
+
+void smartbot_on_mode_switch(void (*cb)(void))
+{
+    on_sbot_mode_switch = cb;
+}
+
+void smartbot_on_audio_record_start(void (*cb))
+{
+    on_sbot_on_record_start = cb;
+}
+
+void smartbot_on_audio_record_data(void (*cb)(uint8_t *data, uint16_t size))
+{
+    on_sbot_on_record_data = cb;
+}
+
+void smartbot_on_audio_record_stop(void (*cb))
+{
+    on_sbot_on_record_stop = cb;
 }
 
 int smartbot_audio_play_local(audio_res_id_t id)
@@ -213,4 +240,15 @@ void smartbot_proto_input(uint8_t *data, uint16_t size)
 void smartbot_restart(void)
 {
     smartbot_send_event(SBOT_EVENT_SLAVE_RESTART, NULL, 0);
+}
+
+void smartbot_load_mode(void)
+{
+    static bool _inited = false;
+    if (!_inited)
+    {
+        _inited = true;
+        sbot_mode_load();
+        smartbot_send_event(SBOT_EVENT_SET_MODE, NULL, 0);
+    }
 }

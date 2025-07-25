@@ -119,11 +119,6 @@ sbot_frame_msg_t;
 
 typedef uint8_t sbot_chksum_t;
 
-#define SBOT_SETTING_DEFAULT {                          \
-    .mic_dB     = 26,   /* default mic gain */          \
-    .spk_volume = 100,  /* default speaker volume */    \
-}
-
 static OS_Thread_t task_proto;
 static OS_Queue_t q_message;
 /* ringbuffer for serial rx */

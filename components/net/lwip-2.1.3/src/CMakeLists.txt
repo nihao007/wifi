@@ -189,6 +189,7 @@ set(LWIP_SRC_C
     ${APIFILES}
     ${NETIFFILES}
     ${HTTPDFILES}
+    ${SNTPFILES}
     port/ln_osal/netif/ethernetif.c
     port/ln_osal/arch/sys_arch.c
 )
