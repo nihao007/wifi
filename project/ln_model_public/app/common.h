@@ -25,6 +25,13 @@ extern "C" {
 /** @} */
 
 /**
+ * @addtogroup audio
+ * @{
+ */
+#define CONFIG_AUDIO_STEAM_BUFFER_SIZE      (1024*3)
+/** @} */
+
+/**
  * @addtogroup smartbot
  * @{
  */
@@ -40,16 +47,6 @@ extern "C" {
     #define CONFIG_SMARTBOT_FC_IO_ACTIVE_HIGH               (1)
 #endif
 /** @} */
-
-typedef enum audio_format
-{
-    AUDIO_FORMAT_PCM     = 0,
-    AUDIO_FORMAT_SPEEX   = 1,
-    AUDIO_FORMAT_OPUS    = 2,
-    AUDIO_FORMAT_MP3     = 3,
-    AUDIO_FORMAT_NSUP    = 255, /* audio format not supported */
-}
-audio_format_t;
 
 #ifdef __cplusplus
 }

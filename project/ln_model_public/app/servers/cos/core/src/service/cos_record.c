@@ -8,15 +8,16 @@
 #include "cos_record.h"
 #include "cos_speech.h"
 #include "cos_plush_toy_app.h"
-
+#include "cos_adapter_record.h"
 
 #define COS_RECORDER_REC_DATA_TMP_SIZE ((OPUS_FRAME_SIZE * OPUS_FREAME_NUM) + OPUS_FREAME_NUM + 1)
 
 static volatile unsigned char stop_flag = 0;
 
-static volatile co_sem_t * cos_recorder_task_run_sem = NULL;
+static co_sem_t * cos_recorder_task_run_sem = NULL;
 static volatile unsigned char rec_quit_flag = 1;
 static co_thread_t* recorder_thread = NULL;
+static void (*_on_transmit_done)(bool succ) = NULL;
 
 /*
  * 功能：录音数据帧重排
@@ -25,7 +26,6 @@ static co_thread_t* recorder_thread = NULL;
 static void rec_data_reorder(unsigned char *rec_data, unsigned int rec_data_byte)
 {
     unsigned int frame_cnt = 0;
-    unsigned int total_out = 0;
 
     if (rec_data_byte == 0 
         || rec_data_byte % OPUS_FRAME_SIZE != 0 
@@ -35,7 +35,6 @@ static void rec_data_reorder(unsigned char *rec_data, unsigned int rec_data_byte
     }
 
     frame_cnt = rec_data_byte / OPUS_FRAME_SIZE;
-    total_out = frame_cnt * (OPUS_FRAME_SIZE + 1);
 
     co_memcpy(rec_data + frame_cnt, rec_data, rec_data_byte);
 		for (unsigned int idx = 0; idx < frame_cnt; ++idx) {
@@ -96,10 +95,11 @@ static void* cos_recorder_task(void *arg __attribute__((unused)))
             break;
         } else {
             // 重排
-            rec_data_reorder(rec_data_tmp, readbyte);
+            rec_data_reorder((unsigned char *)rec_data_tmp, readbyte);
             //x_hex_arr(rec_data_tmp, readbyte);
             readbyte = (OPUS_FRAME_SIZE * OPUS_FREAME_NUM) + OPUS_FREAME_NUM;
             ret = cap_cb(rec_data_tmp, readbyte, 0);
+            if (_on_transmit_done) _on_transmit_done(ret != -1);
             extern int cos_link_status(void);
             if (stop_flag == 1 || ret == VAD_STOP || -1 == ret || (cos_link_status() != 2)) {
                 co_memset(rec_data_tmp, 0, COS_RECORDER_REC_DATA_TMP_SIZE);
@@ -171,3 +171,5 @@ int cos_record_destroy(void)
     xdebug("cos_record_destroy() out");
     return 0;
 }
+
+void cos_record_on_transmit_done(void (*cb)(bool succ)) { _on_transmit_done = cb; }

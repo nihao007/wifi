@@ -12,7 +12,7 @@ void cos_plush_toy_app_init(void);
 
 int cos_plush_toy_app_ai_speech_start(ai_res_txt_update_t res_txt_update);
 void cos_plush_toy_app_ai_speech_start_res_txt_update(char* str);
-
+void cos_plush_toy_app_on_connected(void (*cb)(bool connected));
 
 #ifdef __cplusplus
 }

@@ -19,11 +19,8 @@ typedef void (*on_sbot_mode_event_t)(sbot_event_t);
 struct smartbot_mode
 {
     /* config */
-    uint16_t vad;
-    bool     mic;
-    bool     awk;
-    bool     tmo;
-    audio_res_id_t res;
+    bool qa_conv_deactivated;
+    sbot_audio_res_id_t res;
 
     /* function */
     void (*on_ui_event)(sbot_event_t);
@@ -32,6 +29,9 @@ struct smartbot_mode
     void (*on_conv_stop)(sbot_mode_t *);
     void (*on_mic_start)(sbot_mode_t *);
     void (*on_mic_stop)(sbot_mode_t *);
+    void (*on_spk_start)(sbot_mode_t *);
+    void (*on_spk_stop)(sbot_mode_t *);
+    void (*on_spk_abort)(sbot_mode_t *);
 };
 
 extern sbot_mode_t *sbot_modes[];

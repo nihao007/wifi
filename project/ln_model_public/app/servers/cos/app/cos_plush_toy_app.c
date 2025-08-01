@@ -23,8 +23,6 @@
 #include "cos_speech_plus.h"
 #include "wifi.h"
 
-#include "smartbot.h"
-
 typedef struct cos_plush_toy_app_arg_s {
     unsigned int   stat_coapi;
     co_mutex_t*    ai_speech_lock;
@@ -37,6 +35,7 @@ static cos_plush_toy_app_arg_t cos_plush_toy_app_arg_handler = {0};
 extern void cos_dev_bind_cb(int result, char *str, int seq);
 static co_thread_t * cos_reg_thd = NULL;
 
+static void (*_on_connected)(bool connected) = NULL;
 
 // 返回0，未就绪；返回1，已就绪
 int sys_network_is_ok(void)
@@ -74,6 +73,7 @@ static void simulate_trigger_do(void *parameter)
 
 static void* _cos_reg_entry_(void *param)
 {
+    (void)(param);
     LOG(LOG_LVL_INFO, "_cos_reg_entry_() in\r\n");
     
     // 等待网络连接成功
@@ -108,9 +108,7 @@ static void* _cos_reg_entry_(void *param)
     cos_dev_status_could_update_can_be();
     xdebug("cos start update status to cloud");
 
-    // coapi_tts_start(NULL, 0, "网络连接成功");
-    // speech_plus_tts_get("网络连接成功");
-    smartbot_audio_play_local(AUDIO_RES_CONNECTED);
+    if (_on_connected) _on_connected(true);
 
 #ifdef SIMULATE_TRIGGER
     if(OS_OK != OS_TimerCreate(&g_simulate_trigger_timer, OS_TIMER_PERIODIC, (OS_TimerCallback_t)simulate_trigger_do, NULL, 18000)) {
@@ -120,7 +118,6 @@ static void* _cos_reg_entry_(void *param)
     OS_TimerStart(&g_simulate_trigger_timer);
 #endif
 
-_exit:
     co_thread_destroy(&cos_reg_thd);
 
     LOG(LOG_LVL_INFO, "_cos_reg_entry_() exit\r\n");
@@ -197,3 +194,5 @@ void cos_plush_toy_app_ai_speech_start_res_txt_update(char* str)
 
     return;
 }
+
+void cos_plush_toy_app_on_connected(void (*cb)(bool connected)) { _on_connected = cb; }

@@ -5,6 +5,8 @@
 extern "C" {
 #endif
 
+#include "servers/server_interface.h"
+
 /**
  * @brief 播放状态
  */
@@ -35,7 +37,8 @@ void cos_adapter_player_net_music_mode_init(void);
 void cos_adapter_player_net_music_mode_exit(void);
 int cos_adapter_player_net_music_start(char* url);
 void cos_adapter_player_net_music_stop(void);
-
+void cos_adapter_player_on_error(void (*cb)(const char *message));
+void cos_adapter_player_on_incoming_audio(int (*cb)(audio_container_t));
 
 #ifdef __cplusplus
 } /* "C" */

@@ -56,6 +56,7 @@ static void cos_create_dlg_task(void *arg, int type)
 
 static void cos_speech_default_exec_func(void *arg, int type, int seqid)
 {
+    (void)(seqid);
     /* 返回错误 */
     if (type == STREAM_RSQ_ERR
         || type == STREAM_RSQ_TIMEOUT) {
@@ -267,7 +268,7 @@ void cos_speech_start_asr(void)
         return;
     }
 
-    domain = cos_skill_current_active_skill_reset();
+    domain = (char *)cos_skill_current_active_skill_reset();
 
     coapi_stream_set_extra(extra);
 

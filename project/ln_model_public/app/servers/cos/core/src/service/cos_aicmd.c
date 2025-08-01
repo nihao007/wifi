@@ -324,6 +324,7 @@ void cos_cmd_type_player(int action)
  */
 static void cos_cmd_type_special(int action, void *data)
 {
+    (void)(data);
     switch (action) {
     case CMD_WIRELESS_CTRL:
         break;
@@ -388,6 +389,7 @@ void cos_cmd_type_fan(int action)
  */
 void cos_cmd_type_hostchange(int action)
 {
+    (void)(action);
     return;
 }
 

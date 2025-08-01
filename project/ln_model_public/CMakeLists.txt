@@ -5,9 +5,13 @@ set(PROJ_ALL_SRC
     app/usr_app.c
     app/usr_ble_app.c
     app/board_info.c
-    app/audio/audio_buffer.c
-    app/audio/audio_res.c
+    app/audio/audio_stream.c
+    app/audio/audio_pipeline.c
+    app/audio/audio_processor_mp3_dec.c
+    app/audio/audio_processor_mp3_resample.c
+    app/audio/audio_processor_opus_bypass.c
     app/smartbot/smartbot.c
+    app/smartbot/smartbot_audio_res.c
     app/smartbot/smartbot_modes.c
     app/smartbot/smartbot_player.c
     app/smartbot/smartbot_protocol.c
@@ -16,7 +20,6 @@ set(PROJ_ALL_SRC
     app/ota/ota_upgrade.c
     app/ota/ota_gx8006.c
     app/ui/ui_button.c
-    app/audio/audio_buffer.c
     bsp/serial_hw.c
     bsp/serial_async_tim.c
     bsp/drv_adc_measure.c

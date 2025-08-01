@@ -24,10 +24,14 @@ int sbot_set_spk_volume(uint8_t volume);
 uint8_t sbot_get_spk_volume(void);
 int sbot_set_spk_format(uint8_t format);
 int sbot_set_spk_startstop(bool start);
-int sbot_set_spk_data(uint8_t *data, uint32_t size);
+int sbot_set_spk_data(const uint8_t *data, uint32_t size);
 int sbot_set_mic_onoff(bool on);
+int sbot_set_kws_tmo(uint8_t timeout);
 int sbot_set_vad_onoff_or_threshold(uint8_t on_or_threshold);
+int sbot_set_vad_sensitivity(uint8_t sensitivity);
+int sbot_set_mic_pickup_period(uint8_t period);
 int sbot_set_awk_onoff(bool on);
+int sbot_set_wakeup_notify(void);
 int sbot_set_deactivate(void);
 int sbot_confirm_wakeup(void);
 

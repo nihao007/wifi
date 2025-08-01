@@ -9,7 +9,16 @@ extern "C" {
 #include <stdint.h>
 #include <stdbool.h>
 
-#define SERVER_XIAOZHI
+typedef struct audio_container
+{
+    const char *data;
+    uint16_t size;
+    uint32_t is_stream  :  1;   /* Frame: 0, Stream: 1 */
+    uint32_t frame_size : 10;
+    uint32_t            : 21;
+    char codec[10];
+}
+audio_container_t;
 
 int server_init(void);
 
@@ -22,8 +31,9 @@ int server_send_abort_speaking(const char *reason);
 void server_on_connected(void (*cb)(bool connected));
 void server_on_active(void (*cb)(bool active));
 void server_on_transmit_done(void (*cb)(bool succ));
-void server_on_network_error(void (*cb)(const char *message));
-void server_on_incoming_audio(void (*cb)(const uint8_t *data, uint16_t size, uint8_t format));
+void server_on_error(void (*cb)(const char *message));
+void server_on_incoming_audio(int (*cb)(audio_container_t));
+void server_on_volume_changed(void (*cb)(int));
 
 #if defined(CONFIG_SERVER_IMPL_XIAOZHI)
 int cli_license_check(void);

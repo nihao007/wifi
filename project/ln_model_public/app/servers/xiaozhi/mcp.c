@@ -7,12 +7,13 @@
 #include "mqtt_client.h"
 #include "common.h"
 #include "configuration.h"
-#include "smartbot/smartbot.h"
 #include <string.h>
 #include <stdarg.h>
 
 static cJSON * mcp_tool_handle_get_device_status(mcp_property_t *args, int args_count);
 static cJSON * mcp_tool_handle_set_volume(mcp_property_t *args, int args_count);
+
+static void (*_on_volume_changed)(int);
 
 #define DEFAULT_TOOLCALL_STACK_SIZE 1024
 
@@ -168,7 +169,7 @@ static cJSON * mcp_tool_handle_set_volume(mcp_property_t *args, int args_count) 
         if (strcmp(prop->name, "volume") == 0 && prop->type == kPropertyTypeInteger) {
             int value = prop->value.ival;
             LOG(LOG_LVL_INFO, "[MCP] change volume to %d\r\n", value);
-            smartbot_audio_set_volume(value);
+            if (_on_volume_changed) _on_volume_changed(value);
             return cJSON_CreateBool(true);
         }
     }
@@ -553,3 +554,5 @@ int parse_json_mcp(cJSON *json)
     }
     return 0;
 }
+
+void mcp_tools_on_volume_changed(void (*cb)(int)) { _on_volume_changed = cb; }

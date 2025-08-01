@@ -8,8 +8,8 @@
 #include <mbedtls/base64.h>
 #include "assemble_auth.h"
 #include "sntp_manager.h"
-#include "audio_res.h"
 #include "cJSON.h"
+#include "servers/server_interface.h"
 
 static rws_socket _socket = NULL;
 static OS_Thread_t g_ser_task_thread;
@@ -50,7 +50,7 @@ static void (*_on_connected)(bool connected) = NULL;
 static void (*_on_active)(bool active) = NULL;
 static void (*_on_transmit_done)(bool succ) = NULL;
 static void (*_on_network_error)(const char *message) = NULL;
-static void (*_on_incoming_audio)(const uint8_t *data, uint16_t size, uint8_t format) = NULL;
+static int  (*_on_incoming_audio)(audio_container_t) = NULL;
 
 static int stmid = -1;
 static uint8_t data_dec[10240 + 128];
@@ -157,7 +157,13 @@ static void _on_ws_received_node_decode(cJSON *node, int is_audio)
     LOG(LOG_LVL_INFO, "[XF] Socket recv bin parsed: %.*s\r\n", olen, data_dec);
 
     if (is_audio && _on_incoming_audio) {
-        _on_incoming_audio(data_dec, olen, AUDIO_FORMAT_OPUS);
+        audio_container_t container =
+        {
+            .data = data_dec,
+            .size = olen,
+            .codec = "opus",
+        };
+        _on_incoming_audio(container);
     }
     else if (strstr((const char *)data_dec, "Eos")) {
         server_message_t msg = { .event = SERVER_EVENT_VAD_EOS, };
@@ -407,5 +413,6 @@ int server_send_abort_speaking(const char *reason)
 void server_on_connected(void (*cb)(bool connected)) { _on_connected = cb; }
 void server_on_active(void (*cb)(bool active)) { _on_active = cb; }
 void server_on_transmit_done(void (*cb)(bool succ)) { _on_transmit_done = cb; }
-void server_on_network_error(void (*cb)(const char *message)) { _on_network_error = cb; }
-void server_on_incoming_audio(void (*cb)(const uint8_t *data, uint16_t size, uint8_t format)) { _on_incoming_audio = cb; }
+void server_on_error(void (*cb)(const char *message)) { _on_network_error = cb; }
+void server_on_incoming_audio(int (*cb)(audio_container_t)) { _on_incoming_audio = cb; }
+void server_on_volume_changed(void (*cb)(int)) { LN_UNUSED(cb); }

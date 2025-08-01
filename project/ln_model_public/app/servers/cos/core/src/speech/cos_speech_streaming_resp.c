@@ -326,6 +326,7 @@ __deel_task_out:
  */
 static void __create_res_pull_task(void *arg, int type)
 {
+    (void)(type);
     streaming_resp_pull_task_arg_t* res_pull_arg = NULL;
     res_pull_arg = (streaming_resp_pull_task_arg_t*)arg;
 
@@ -457,6 +458,7 @@ static int __resp_data_process_(streaming_resp_pull_task_arg_t* pull_arg,
  */
 int cos_speech_streaming_resp_exec_func(cos_speech_streaming_resp_handle_t* handle, void *arg, int type, int seqid)
 {
+    (void)(seqid);
     int ret = 0;
 
     streaming_resp_pull_task_arg_t* res_pull_arg_p = NULL;

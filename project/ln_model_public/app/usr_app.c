@@ -19,6 +19,11 @@
 #include "ota.h"
 #include "smartbot.h"
 #include "configuration.h"
+#include <audio/audio_pipeline.h>
+
+#define LOG_TAG     "[APP]"
+#define LOG_LEVEL   LOG_LEVEL_DEBUG
+#include <utils/debug/ulog/ulog.h>
 
 #define PM_DEFAULT_SLEEP_MODE               (ACTIVE)
 
@@ -115,14 +120,51 @@ static void _smartbot_on_audio_record_stop(void)
     server_send_stop_listening();
 }
 
-static void _server_on_incoming_audio(const uint8_t *data, uint16_t size, uint8_t format)
+static void _audio_pipeline_on_audio_sink(audio_chunk_t sink)
 {
-    smartbot_audio_play_stream(data, size, format);
+    sbot_audio_frame_t frame =
+    {
+        .alloc = sink.alloc,
+        .data = sink.data,
+        .format = sink.format,
+        .size = sink.size,
+    };
+    smartbot_audio_play_stream(frame);
 }
 
-static void _server_on_network_error(const char *message)
+static int _server_on_incoming_audio(audio_container_t container)
 {
-    LOG(LOG_LVL_ERROR, "[APP] network error: %s\r\n", message);
+    audio_chunk_t chunk =
+    {
+        .data = (const uint8_t *)container.data,
+        .size = container.size,
+        .frame_size = container.frame_size,
+        .is_stream = container.is_stream,
+    };
+
+    if (!strcmp(container.codec, "mp3"))
+    {
+        chunk.format = AUDIO_FORMAT_MP3;
+    }
+    else if (!strcmp(container.codec, "opus"))
+    {
+        chunk.format = AUDIO_FORMAT_OPUS;
+    }
+    else LN_ASSERT(0);
+
+    return audio_pipeline_process(chunk);
+}
+
+static void _server_on_error(const char *message)
+{
+    if (!strcmp("/error/server/format", message))
+    {
+        smartbot_audio_play_local(AUDIO_RES_FMT_NOT_SUPPORT);
+    }
+    else
+    {
+        LOG(LOG_LVL_ERROR, "[APP] Server error: %s\r\n", message);
+    }
 }
 
 static void _server_on_connected(bool connected)
@@ -140,6 +182,11 @@ static void _server_on_active(bool active)
 static void _server_on_transmit_done(bool succ)
 {
     network_monitor_invoke(succ ? NET_EVENT_SEND_OK : NET_EVENT_SEND_NG);
+}
+
+static void _server_on_value_changed(int value)
+{
+    smartbot_audio_set_volume((uint8_t)value);
 }
 
 #if defined(CONFIG_OTA_ENABLE) && CONFIG_OTA_ENABLE
@@ -166,11 +213,16 @@ static void _ota_upgrade_on_ready(void)
 static void _ota_upgrade_on_check_done(void)
 {
     LOG(LOG_LVL_INFO, "[APP] ota upgrade on check done\r\n");
+
+    audio_pipeline_on_audio_sink(_audio_pipeline_on_audio_sink);
+    audio_pipeline_init();
+
     server_on_incoming_audio(_server_on_incoming_audio);
-    server_on_network_error(_server_on_network_error);
+    server_on_error(_server_on_error);
     server_on_connected(_server_on_connected);
     server_on_active(_server_on_active);
     server_on_transmit_done(_server_on_transmit_done);
+    server_on_volume_changed(_server_on_value_changed);
     server_init();
 }
 

@@ -32,4 +32,6 @@ int send_json_mcp_message_alloc(const char * payload, int max_alloc_size);
 
 int parse_json_mcp(cJSON *json);
 
+void mcp_tools_on_volume_changed(void (*cb)(int));
+
 #endif

@@ -1,3 +1,4 @@
+#include <utils/debug/log.h>
 #include "coapi_audio.h"
 #include "coapi_cmd.h"
 #include "coapi_common.h"
@@ -103,12 +104,15 @@ int cos_link_status(void)
 
 void cos_dev_bindcode_cb(int status, char *url, char *code, int seq)
 {
+    (void)(status);
+    (void)(seq);
     xdebug("bindcode: %s", code);
     cos_dev_player_start(url, NULL, PLAY_TYPE_NET);
 }
 
 void cos_dev_wxbind_cb(int result, int seq)
 {
+    (void)(seq);
     xdebug("wxbind result: %d", result);
 }
 
@@ -119,6 +123,7 @@ void dev_wxbind_test(void)
 
 void cos_dev_bind_cb(int result, char *str, int seq)
 {
+    (void)(seq);
     xinfo("bind result: %d", result);
     switch (result) {
     case DEVBIND_STATE_BIND_OK:
@@ -161,6 +166,8 @@ void cos_dev_bind_cb(int result, char *str, int seq)
 
 void cos_dev_register_cb(unsigned char result, char *devid, char *uuid, char *wxid, int seqid)
 {
+    (void)(seqid);
+
     network_mode_e cfg_net_mode = COAPI_AUDIOWAVE;
 
     reg = result;
@@ -254,16 +261,14 @@ static int my_printf_complete(const char *fmt,
                               const char *log)
 {
     /* 注意此处不能使用coapi logger ,防止死递 */
-    //return printf(fmt, time, file, func, line, log);
-    LOG(LOG_LVL_ERROR, fmt, time, file, func, line, log);
+    log_printf(fmt, time, file, func, line, log);
     return 0;
 }
 
 static int my_printf_brief(const char *fmt, const char *log)
 {
     /* 注意此处不能使用coapi logger ,防止死递 */
-    //return printf(fmt, log);
-    LOG(LOG_LVL_ERROR, fmt, log);
+    log_printf(fmt, log);
     return 0;
 }
 #endif
@@ -276,7 +281,7 @@ threads_stack_size_t thd_stack_set[8];
  */
 void cos_init(char *device_id, char *ssid, int nodevid)
 {
-    int res = 0, ret = 0;
+    int ret = 0;
     /* 根据产品实际情况修改 */
     dev_comm dev = {
         .devtype = "毛绒玩具",
@@ -315,7 +320,7 @@ void cos_init(char *device_id, char *ssid, int nodevid)
     thd_stack_set[7].size = THD_OTA_STACK_SIZE;
     thd_stack_set[7].id = THD_OTA_ID;
     }
-    res = co_threads_stack_size_set(thd_stack_set, (unsigned char)8);
+    co_threads_stack_size_set(thd_stack_set, (unsigned char)8);
     
     if(device_id != NULL) {
         co_strcpy((char *)dev.devid, (const char *)device_id);

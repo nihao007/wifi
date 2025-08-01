@@ -198,9 +198,6 @@ static void cos_sub_dev_ctrl_cbk(char *appkey __attribute__((unused)),
                                  int len __attribute__((unused)),
                                  int opt __attribute__((unused)))
 {
-    unsigned int pack_len = 0;
-    unsigned char* codps_packed_buf = NULL;
-
     if(appkey) {
         xdebug("appkey:%s ", appkey);
     }
@@ -248,6 +245,7 @@ void cos_dev_status_could_update_can_be(void)
 static co_thread_t *p_dev_status_update_thread = NULL;
 static void *cos_dev_status_update_thread(void *arg)
 {
+    (void)(arg);
     int exit = 0;
     int prev_volume = 0, curr_volume = 0;
     int prev_battery = 0, curr_battery = 0;

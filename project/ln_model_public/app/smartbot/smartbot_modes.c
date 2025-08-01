@@ -10,15 +10,6 @@ static on_sbot_mode_event_t on_sbot_mode_event_cb;
 
 static uint8_t _this_mode_index = 0;
 
-static void on_mode_conv_selected(sbot_mode_t *mode_inst)
-{
-    sbot_set_vad_onoff_or_threshold(mode_inst->vad);
-    sbot_set_awk_onoff(mode_inst->awk);
-    sbot_set_mic_onoff(mode_inst->mic);
-    if (mode_inst->tmo) sbot_set_deactivate();
-    sysparam_store(SBOT_MODE_KEY, (const void *)&_this_mode_index, sizeof(_this_mode_index));
-}
-
 /* -------------------------- vad conversation mode ------------------------- */
 
 static void on_vad_conv_ui_event(sbot_event_t event)
@@ -36,14 +27,20 @@ static void on_vad_conv_ui_event(sbot_event_t event)
     }
 }
 
+static void on_vad_conv_selected(sbot_mode_t *mode_inst)
+{
+    (void)(mode_inst);
+    sbot_set_kws_tmo(30);
+    sbot_set_vad_onoff_or_threshold(5);
+    sbot_set_mic_onoff(1);
+    sbot_set_awk_onoff(1);
+}
+
 static sbot_mode_t sbot_mode_vad_conv =
 {
-    .vad = 40,
-    .awk = 1,
-    .mic = 0,
-    .on_ui_event = on_vad_conv_ui_event,
-    .res = AUDIO_RES_MODE_VAD,
-    .on_selected = on_mode_conv_selected,
+    .res            = AUDIO_RES_MODE_VAD,
+    .on_ui_event    = on_vad_conv_ui_event,
+    .on_selected    = on_vad_conv_selected,
 };
 
 /* ----------------------- longpress conversation mode ---------------------- */
@@ -75,6 +72,15 @@ static void on_longpress_conv_ui_event(sbot_event_t event)
     }
 }
 
+static void on_longpress_conv_selected(sbot_mode_t *mode_inst)
+{
+    (void)mode_inst;
+    sbot_set_mic_pickup_period(60);
+    sbot_set_mic_onoff(0);
+    sbot_set_awk_onoff(0);
+    sbot_set_vad_onoff_or_threshold(0);
+}
+
 static void on_longpress_conv_start(sbot_mode_t *mode_inst)
 {
     (void)mode_inst;
@@ -89,14 +95,11 @@ static void on_longpress_conv_stop(sbot_mode_t *mode_inst)
 
 static sbot_mode_t sbot_mode_longprss_conv =
 {
-    .vad = 0,
-    .awk = 0,
-    .mic = 0,
-    .on_ui_event = on_longpress_conv_ui_event,
-    .res = AUDIO_RES_MODE_LONGPRESS,
-    .on_selected = on_mode_conv_selected,
-    .on_conv_start = on_longpress_conv_start,
-    .on_conv_stop = on_longpress_conv_stop,
+    .res            = AUDIO_RES_MODE_LONGPRESS,
+    .on_ui_event    = on_longpress_conv_ui_event,
+    .on_selected    = on_longpress_conv_selected,
+    .on_conv_start  = on_longpress_conv_start,
+    .on_conv_stop   = on_longpress_conv_stop,
 };
 
 /* ------------------------- click conversation mode ------------------------ */
@@ -122,6 +125,15 @@ static void on_click_conv_ui_event(sbot_event_t event)
     }
 }
 
+static void on_click_conv_selected(sbot_mode_t *mode_inst)
+{
+    (void)mode_inst;
+    sbot_set_kws_tmo(30);
+    sbot_set_vad_onoff_or_threshold(5);
+    sbot_set_mic_onoff(0);
+    sbot_set_awk_onoff(0);
+}
+
 static void on_click_conv_start(sbot_mode_t *mode_inst)
 {
     (void)mode_inst;
@@ -136,14 +148,11 @@ static void on_click_mic_stop(sbot_mode_t *mode_inst)
 
 static sbot_mode_t sbot_mode_click_conv =
 {
-    .vad = 1,
-    .awk = 0,
-    .mic = 0,
-    .on_ui_event = on_click_conv_ui_event,
-    .res = AUDIO_RES_MODE_CLICK,
-    .on_selected = on_mode_conv_selected,
-    .on_conv_start = on_click_conv_start,
-    .on_mic_stop = on_click_mic_stop,
+    .res            = AUDIO_RES_MODE_CLICK,
+    .on_ui_event    = on_click_conv_ui_event,
+    .on_selected    = on_click_conv_selected,
+    .on_conv_start  = on_click_conv_start,
+    .on_mic_stop    = on_click_mic_stop,
 };
 
 /* -------------------------- kws conversation mode ------------------------- */
@@ -163,23 +172,95 @@ static void on_kws_conv_ui_event(sbot_event_t event)
     }
 }
 
-static void on_awk_mic_stop(sbot_mode_t *mode_inst)
+static void on_kws_conv_selected(sbot_mode_t *mode_inst)
 {
     (void)mode_inst;
-    sbot_set_mic_onoff(0);
+    sbot_set_kws_tmo(5);
+    sbot_set_vad_onoff_or_threshold(5);
+    sbot_set_mic_onoff(1);
+    sbot_set_awk_onoff(1);
     sbot_set_deactivate();
 }
 
-static sbot_mode_t sbot_mode_awk_conv =
+static void on_kws_mic_stop(sbot_mode_t *mode_inst)
 {
-    .vad = 1,
-    .awk = 1,
-    .mic = 0,
-    .tmo = 1,
-    .on_ui_event = on_kws_conv_ui_event,
-    .res = AUDIO_RES_MODE_AWK,
-    .on_selected = on_mode_conv_selected,
-    .on_mic_stop = on_awk_mic_stop,
+    (void)mode_inst;
+    sbot_set_deactivate();
+}
+
+static sbot_mode_t sbot_mode_kws_conv =
+{
+    .res            = AUDIO_RES_MODE_AWK,
+    .on_ui_event    = on_kws_conv_ui_event,
+    .on_selected    = on_kws_conv_selected,
+    .on_mic_stop    = on_kws_mic_stop,
+};
+
+/* -------------------------- qa conversation mode ------------------------- */
+
+static void on_qa_conv_ui_event(sbot_event_t event)
+{
+    switch (event)
+    {
+        case SBOT_EVENT_BTN_DOUBLE_CLICK:
+        {
+            SBOT_MODE_EVT_CALL(SBOT_EVENT_SWITCH_MODE);
+            break;
+        }
+
+        default:
+            break;
+    }
+}
+
+static void on_qa_conv_selected(sbot_mode_t *mode_inst)
+{
+    (void)(mode_inst);
+    sbot_set_kws_tmo(30);
+    sbot_set_vad_onoff_or_threshold(5);
+    sbot_set_mic_onoff(1);
+    sbot_set_awk_onoff(1);
+}
+
+static void on_qa_conv_mic_stop(sbot_mode_t *mode_inst)
+{
+    (void)mode_inst;
+    sbot_set_deactivate();
+    mode_inst->qa_conv_deactivated = true;
+}
+
+static void on_qa_conv_spk_start(sbot_mode_t *mode_inst)
+{
+    (void)(mode_inst);
+    sbot_set_mic_onoff(0);
+}
+
+static void on_qa_conv_spk_stop(sbot_mode_t *mode_inst)
+{
+    (void)(mode_inst);
+    sbot_set_mic_onoff(1);
+    if (mode_inst->qa_conv_deactivated)
+    {
+        mode_inst->qa_conv_deactivated = false;
+        sbot_set_wakeup_notify();
+    }
+}
+
+static void on_qa_conv_spk_abort(sbot_mode_t *mode_inst)
+{
+    (void)(mode_inst);
+    sbot_set_mic_onoff(1);
+}
+
+static sbot_mode_t sbot_mode_qa_conv =
+{
+    .res            = AUDIO_RES_MODE_QA,
+    .on_ui_event    = on_qa_conv_ui_event,
+    .on_selected    = on_qa_conv_selected,
+    .on_mic_stop    = on_qa_conv_mic_stop,
+    .on_spk_start   = on_qa_conv_spk_start,
+    .on_spk_stop    = on_qa_conv_spk_stop,
+    .on_spk_abort   = on_qa_conv_spk_abort,
 };
 
 sbot_mode_t *sbot_modes[] = 
@@ -187,7 +268,8 @@ sbot_mode_t *sbot_modes[] =
     &sbot_mode_vad_conv,
     &sbot_mode_longprss_conv,
     &sbot_mode_click_conv,
-    &sbot_mode_awk_conv,
+    &sbot_mode_kws_conv,
+    &sbot_mode_qa_conv,
 };
 
 static sbot_mode_t *_this_mode = &sbot_mode_vad_conv;
@@ -202,6 +284,7 @@ void sbot_mode_switch(void)
     }
 
     _this_mode = sbot_modes[_this_mode_index];
+    sysparam_store(SBOT_MODE_KEY, (const void *)&_this_mode_index, sizeof(_this_mode_index));
 }
 
 sbot_mode_t *sbot_mode_get(void)

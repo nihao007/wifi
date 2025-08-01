@@ -1,7 +1,10 @@
 #include "debug/ln_assert.h"
-#include "audio_buffer.h"
 #include "smartbot_player.h"
 #include "smartbot_protocol.h"
+
+#define LOG_TAG     "[SBOTPLAYER]"
+#define LOG_LEVEL   LOG_LEVEL_DEBUG
+#include <utils/debug/ulog/ulog.h>
 
 #define CONFIG_AUDIO_STREAM_IDLE_TIME   (500)
 #define CONFIG_AUDIO_CACHING_SIZE       (10)
@@ -42,21 +45,26 @@ sbot_net_player_t;
 static int sbot_player_push_frame_local(void);
 static int sbot_player_push_frame_net(void);
 
+static OS_Queue_t q_audio_frame;
+
 static sbot_player_common_t comm;
 static sbot_local_player_t  local_player    = { .player = { .push_frame = sbot_player_push_frame_local, }, };
 static sbot_net_player_t    net_player      = { .player = { .push_frame = sbot_player_push_frame_net, }, };
 
+static void (*_on_player_started)(void);
+static void (*_on_player_stopped)(void);
+
 static int sbot_player_start(void)
 {
     comm.playing = 1;
-    LOG(LOG_LVL_INFO, "[SBPLAYER] ------------------------------ Start playing -----------------------------\r\n");
+    if (_on_player_started) _on_player_started();
     return sbot_set_spk_startstop(1);
 }
 
 static int sbot_player_stop(void)
 {
     comm.playing = 0;
-    LOG(LOG_LVL_INFO, "[SBPLAYER] ------------------------------ Stop playing ------------------------------\r\n");
+    if (_on_player_stopped) _on_player_stopped();
     return sbot_set_spk_startstop(0);
 }
 
@@ -69,7 +77,7 @@ static sbot_player_t *sbot_player_get_active(void)
 
 static int sbot_player_push_frame_local(void)
 {
-    audio_buffer_clear();
+    // audio_stream_clear();
     if (!local_player.curr || !local_player.end) return -1;
     if (comm.format != local_player.format)
     {
@@ -90,24 +98,30 @@ static int sbot_player_push_frame_local(void)
 
 static int sbot_player_push_frame_net(void)
 {
-    uint16_t size = 0;
-    uint8_t format = 0;
-    uint8_t *data = NULL;
     int ret;
-    if (!comm.playing && audio_buffer_block_cnt() < CONFIG_AUDIO_CACHING_SIZE) return 0;
-    data = audio_buffer_peek(&size, &format);
-    if (NULL == data) return -1;
-    /* audio frame is ready to be pushed to speaker */
-    if (comm.format != format)
+    sbot_audio_frame_t frame;
+    OS_Status status;
+
+    status = OS_QueueReceive(&q_audio_frame, (void *)&frame, 0);
+    if (OS_OK != status || NULL == frame.data)
     {
-        sbot_set_spk_format(format);
-        comm.format = format;
+        return -1;
     }
+
+    /* audio frame is ready to be pushed to speaker */
+    if (comm.format != frame.format)
+    {
+        comm.format = frame.format;
+        sbot_set_spk_format(comm.format);
+    }
+
     if (!comm.playing) sbot_player_start();
     OS_TimerChangePeriod(&comm.t_idle, CONFIG_AUDIO_STREAM_IDLE_TIME);
-    ret = sbot_set_spk_data(data, size);
-    if (!ret) audio_buffer_dequeue();
-    return 0;
+
+    ret = sbot_set_spk_data(frame.data, frame.size);
+    if (frame.alloc) OS_Free((void *)frame.data);
+
+    return ret;
 }
 
 static void sbot_player_idle_timer_cb(void *arg)
@@ -121,14 +135,14 @@ int sbot_player_init(int (*on_event)(sbot_event_t, uint8_t *, uint16_t))
 {
     comm.playing = 0;
     comm._on_event = on_event;
-    audio_buffer_init();
-    OS_TimerCreate(&comm.t_idle, OS_TIMER_ONCE, sbot_player_idle_timer_cb, NULL, CONFIG_AUDIO_STREAM_IDLE_TIME);
+    LN_ASSERT(OS_OK == OS_QueueCreate(&q_audio_frame, 4, sizeof(sbot_audio_frame_t)));
+    LN_ASSERT(OS_OK == OS_TimerCreate(&comm.t_idle, OS_TIMER_ONCE, sbot_player_idle_timer_cb, NULL, CONFIG_AUDIO_STREAM_IDLE_TIME));
     return 0;
 }
 
 int sbot_player_reset(void)
 {
-    audio_buffer_clear();
+    // audio_stream_clear();
     if (comm.playing) sbot_player_stop();
     if (OS_TimerIsActive(&comm.t_idle)) OS_TimerStop(&comm.t_idle);
     if (local_player.curr) local_player.curr = local_player.end = NULL;
@@ -140,7 +154,7 @@ int sbot_player_load_res_busy(void)
     return (local_player.curr != NULL);
 }
 
-int sbot_player_load_res(audio_res_t *res)
+int sbot_player_load_res(sbot_audio_res_t *res)
 {
     if (NULL == res) return -1;
     /* busy playing */
@@ -152,10 +166,9 @@ int sbot_player_load_res(audio_res_t *res)
     return 0;
 }
 
-int sbot_player_load_data(const uint8_t *data, uint16_t size, uint8_t format)
+int sbot_player_load_frame(sbot_audio_frame_t frame, uint32_t wait)
 {
-    if (NULL == data || size == 0) return -1;
-    return audio_buffer_enqueue(data, size, format);
+    return (OS_QueueSend(&q_audio_frame, (const void *)&frame, wait) == OS_OK) ? 0 : -1;
 }
 
 int sbot_player_push_frame(void)
@@ -176,3 +189,6 @@ int sbot_player_get_volume(void)
 {
     return sbot_get_spk_volume();
 }
+
+void sbot_player_on_started(void (*cb)(void)) { _on_player_started = cb; }
+void sbot_player_on_stoped(void (*cb)(void)) { _on_player_stopped = cb; }

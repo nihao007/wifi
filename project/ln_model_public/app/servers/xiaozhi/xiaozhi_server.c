@@ -10,10 +10,6 @@
 #include "lwip/sockets.h"
 #include "mbedtls/aes.h"
 
-#include "smartbot/smartbot.h"
-#include "audio/audio_buffer.h"
-#include "audio/audio_res.h"
-
 #include "mqtt_client.h"
 #include "cJSON.h"
 #include "network_manager.h"
@@ -31,6 +27,13 @@
 #define AUDIO_FRAME_DURATION        (40)
 
 #define SERVER_NETWORK_TIMEOUT      (1500)
+
+#define SERVER_REDIRECT_TO_LOCAL    (0)
+
+#if SERVER_REDIRECT_TO_LOCAL
+    #define SERVER_LOCAL_URL        "192.168.1.109"
+    #define SERVER_LOCAL_PORT       (8999)
+#endif
 
 typedef struct
 {
@@ -144,7 +147,7 @@ static void (*_on_connected)(bool connected) = NULL;
 static void (*_on_active)(bool active) = NULL;
 static void (*_on_transmit_done)(bool succ) = NULL;
 static void (*_on_network_error)(const char *message) = NULL;
-static void (*_on_incoming_audio)(const uint8_t *data, uint16_t size, uint8_t format) = NULL;
+static int  (*_on_incoming_audio)(audio_container_t) = NULL;
 
 static int server_message_send(server_event_t event, uint8_t *data, uint16_t size)
 {
@@ -528,12 +531,17 @@ static void audio_udp_deinit(udp_param_t *udp)
 
 static void audio_40ms_80byte_send(const uint8_t *buf, uint16_t len)
 {
+#if !SERVER_REDIRECT_TO_LOCAL
     static uint8_t buf_out[100];
     memset(buf_out, 0, sizeof(buf_out));
     opus_packet_encrypt(&g_xz_ctx.aes, &g_xz_ctx.audio, (uint8_t *)buf, len, buf_out);
 
     uint8_t *send_buf = buf_out;
     uint16_t send_len = len + 16;
+#else
+    uint8_t *send_buf = (uint8_t *)buf;
+    uint16_t send_len = len;
+#endif
     int ret = sendto(g_xz_ctx.udp.socket, send_buf, send_len, 0, (struct sockaddr*)&g_xz_ctx.udp._to, sizeof(struct sockaddr_in));
     if (_on_transmit_done) _on_transmit_done((ret >= 0));
     if(ret < 0) {
@@ -574,7 +582,12 @@ static int server_if_init(void)
     g_mqtt_cfg.username        = "eyJpcCI6IjExNi4yMzcuMjI4LjEzMCJ9";
     g_mqtt_cfg.password        = "V98oD/iz2QFBxmgjAhvhzPUCaZ8+9gclxO3ZwmtY1OQ=";
 #endif /* CONFIG_LICENSE_ENABLE */
+#if SERVER_REDIRECT_TO_LOCAL
+    hello_rsp_t rsp = { .udp_port = SERVER_LOCAL_PORT, .udp_ser  = SERVER_LOCAL_URL, };
+    audio_udp_init(&g_xz_ctx.udp, &rsp);
+#else
     creat_mqtt_task(&g_mqtt_cfg);
+#endif
     return 0;
 }
 
@@ -666,8 +679,10 @@ static void server_task_entry(void *params)
                     audio_send(packet.data, packet.size);
                 } else {
                     LOG(LOG_LVL_INFO, "[XZ-SEND] :JSON %s\r\n", (const char *)packet.data);
+#if !SERVER_REDIRECT_TO_LOCAL
                     if (__mqtt_cli_publish("device-server", (const char *)packet.data, packet.size, 0, 0))
                         LOG(LOG_LVL_ERROR, "[%s-%d] MQTT send failed\r\n", __func__, __LINE__);
+#endif
                 }
                 if (packet.is_alloc) OS_Free((void *)packet.data);
                 break;
@@ -699,7 +714,13 @@ static void udp_rx_task_entry(void *params)
                 // LOG(LOG_LVL_INFO, "udp recv %d bytes.\r\n", rcv_size);
                 memset(temp_out, 0, sizeof(temp_out));
                 opus_packet_decrypt(&xz->aes, &xz->audio, udp_recv, rcv_size, temp_out);
-                if (_on_incoming_audio) _on_incoming_audio(temp_out, (rcv_size - 16), AUDIO_FORMAT_OPUS);
+                audio_container_t container =
+                {
+                    .data = (const char *)temp_out,
+                    .size = (rcv_size - 16),
+                    .codec = "opus",
+                };
+                if (_on_incoming_audio) _on_incoming_audio(container);
             }
             else
             {
@@ -753,6 +774,9 @@ int server_send_start_listening(void)
 
 int server_connect(void)
 {
+#if SERVER_REDIRECT_TO_LOCAL
+    return 0;
+#endif
     if (server_is_connected()) return 0;
     if (g_xz_ctx.is_session_creating) RETURN_LOG(LOG_LVL_INFO, 0, "[XZ] Session already creating\r\n");
     return server_message_send(SERVER_EVENT_SESSION_CREATE, NULL, 0);
@@ -790,5 +814,6 @@ int server_send_abort_speaking(const char *reason)
 void server_on_connected(void (*cb)(bool connected)) { _on_connected = cb; }
 void server_on_active(void (*cb)(bool active)) { _on_active = cb; }
 void server_on_transmit_done(void (*cb)(bool succ)) { _on_transmit_done = cb; }
-void server_on_network_error(void (*cb)(const char *message)) { _on_network_error = cb; }
-void server_on_incoming_audio(void (*cb)(const uint8_t *data, uint16_t size, uint8_t format)) { _on_incoming_audio = cb;}
+void server_on_error(void (*cb)(const char *message)) { _on_network_error = cb; }
+void server_on_incoming_audio(int (*cb)(audio_container_t)) { _on_incoming_audio = cb;}
+void server_on_volume_changed(void (*cb)(int)) { mcp_tools_on_volume_changed(cb); }

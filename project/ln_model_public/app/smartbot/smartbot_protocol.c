@@ -46,12 +46,14 @@ sbot_subcmd_t;
 
 typedef enum smartbot_subcmd_offline
 {
-    SBOT_SUBCMD_OFFLINE_MIC         = 0x01,
-    SBOT_SUBCMD_OFFLINE_WAKEUP      = 0x03,
-    SBOT_SUBCMD_OFFLINE_VAD         = 0x04,
-    SBOT_SUBCMD_OFFLINE_WAKE_NOTIFY = 0x05,
-    SBOT_SUBCMD_OFFLINE_RESET_TMO   = 0x06,
-    SBOT_SUBCMD_OFFLINE_SET_KWS_TMO = 0x07,
+    SBOT_SUBCMD_OFFLINE_MIC                 = 0x01,
+    SBOT_SUBCMD_OFFLINE_WAKEUP              = 0x03,
+    SBOT_SUBCMD_OFFLINE_VAD                 = 0x04,
+    SBOT_SUBCMD_OFFLINE_WAKE_NOTIFY         = 0x05,
+    SBOT_SUBCMD_OFFLINE_RESET_TMO           = 0x06,
+    SBOT_SUBCMD_OFFLINE_SET_KWS_TMO         = 0x07,
+    SBOT_SUBCMD_OFFLINE_SET_PICKUP_PERIOD   = 0x08,
+    SBOT_SUBCMD_OFFLINE_VAD_SENSITIVITY     = 0x09,
 }
 sbot_subcmd_offline_t;
 
@@ -785,7 +787,7 @@ int sbot_set_spk_startstop(bool start)
 #endif
 }
 
-int sbot_set_spk_data(uint8_t *data, uint32_t size)
+int sbot_set_spk_data(const uint8_t *data, uint32_t size)
 {
     int frame_size = sizeof(struct sbot_cmd_spk_data) + size;
 
@@ -800,7 +802,7 @@ int sbot_set_spk_data(uint8_t *data, uint32_t size)
     ++_packet;
 
     if (size > 0) {
-        memcpy(req_data->data, data, size);
+        memcpy((void *)req_data->data, (const void *)data, size);
     }
 
 #ifdef CONFIG_SMARTBOT_FLOWCTRL_USING_IO
@@ -814,6 +816,18 @@ int sbot_set_spk_data(uint8_t *data, uint32_t size)
     return ret;
 }
 
+int sbot_set_kws_tmo(uint8_t timeout)
+{
+    struct sbot_cmd_offline_config req_data =
+    {
+        .cmd        = SBOT_SUBCMD_SET_OFFLINE_CONFIG,
+        .subcmd     = SBOT_SUBCMD_OFFLINE_SET_KWS_TMO,
+        .on         = timeout,
+    };
+
+    return sbot_proto_send((uint8_t *)&req_data, sizeof(req_data));
+}
+
 int sbot_set_vad_onoff_or_threshold(uint8_t on_or_threshold)
 {
     struct sbot_cmd_offline_config req_data =
@@ -821,6 +835,42 @@ int sbot_set_vad_onoff_or_threshold(uint8_t on_or_threshold)
         .cmd        = SBOT_SUBCMD_SET_OFFLINE_CONFIG,
         .subcmd     = SBOT_SUBCMD_OFFLINE_VAD,
         .on         = on_or_threshold,
+    };
+
+    return sbot_proto_send((uint8_t *)&req_data, sizeof(req_data));
+}
+
+int sbot_set_wakeup_notify(void)
+{
+    struct sbot_cmd_offline_config req_data =
+    {
+        .cmd        = SBOT_SUBCMD_SET_OFFLINE_CONFIG,
+        .subcmd     = SBOT_SUBCMD_OFFLINE_WAKE_NOTIFY,
+        .on         = 0x01,
+    };
+    
+    return sbot_proto_send((uint8_t *)&req_data, sizeof(req_data));
+}
+
+int sbot_set_vad_sensitivity(uint8_t sensitivity)
+{
+    struct sbot_cmd_offline_config req_data =
+    {
+        .cmd        = SBOT_SUBCMD_SET_OFFLINE_CONFIG,
+        .subcmd     = SBOT_SUBCMD_OFFLINE_VAD_SENSITIVITY,
+        .on         = sensitivity,
+    };
+
+    return sbot_proto_send((uint8_t *)&req_data, sizeof(req_data));
+}
+
+int sbot_set_mic_pickup_period(uint8_t period)
+{
+    struct sbot_cmd_offline_config req_data =
+    {
+        .cmd        = SBOT_SUBCMD_SET_OFFLINE_CONFIG,
+        .subcmd     = SBOT_SUBCMD_OFFLINE_SET_PICKUP_PERIOD,
+        .on         = period,
     };
 
     return sbot_proto_send((uint8_t *)&req_data, sizeof(req_data));

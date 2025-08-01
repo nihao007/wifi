@@ -6,16 +6,16 @@ extern "C" {
 #endif
 
 #include <stdint.h>
-#include "common.h"
+#include "smartbot_def.h"
 
 typedef struct audio_res
 {
     uint8_t *base;
     uint8_t *end;
     uint8_t framesize;
-    audio_format_t format;
+    sbot_audio_fmt_t format;
 }
-audio_res_t;
+sbot_audio_res_t;
 
 /* Audio resource IDs */
 typedef enum
@@ -33,11 +33,12 @@ typedef enum
     AUDIO_RES_MODE_CLICK,
     AUDIO_RES_MODE_LONGPRESS,
     AUDIO_RES_MODE_VAD,
+    AUDIO_RES_MODE_QA,
     AUDIO_RES_MAX
 }
-audio_res_id_t;
+sbot_audio_res_id_t;
 
-audio_res_t* audio_res_get(audio_res_id_t id);
+sbot_audio_res_t* sbot_audio_res_get(sbot_audio_res_id_t id);
 
 #ifdef __cplusplus
 }

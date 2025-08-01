@@ -31,6 +31,25 @@ typedef enum sbot_event
 }
 sbot_event_t;
 
+typedef enum sbot_audio_fmt
+{
+    SBOT_AUDIO_FMT_PCM     = 0,
+    SBOT_AUDIO_FMT_SPEEX   = 1,
+    SBOT_AUDIO_FMT_OPUS    = 2,
+    SBOT_AUDIO_FMT_MP3     = 3,
+}
+sbot_audio_fmt_t;
+
+typedef struct sbot_audio_frame
+{
+    const uint8_t *data;
+    uint32_t size;
+    uint32_t alloc  :  1;
+    uint32_t format :  3;
+    uint32_t        : 28;
+}
+sbot_audio_frame_t;
+
 #ifdef __cplusplus
 }
 #endif

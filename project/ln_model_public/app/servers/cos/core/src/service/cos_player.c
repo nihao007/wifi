@@ -12,13 +12,12 @@
 
 
 /**************************** cos 音频播放器 **********************************/
-static volatile cos_player_t *m_player = NULL;
+static cos_player_t *m_player = NULL;
 
 static int isMdedia = 0;
 
 static void* cos_audio_player_task_loop(void *param __attribute__((unused)))
 {
-    int ret = 0, cnt = 0;
     cos_player_cmd_t cmd_do = PLAYER_CMD_NULL;
 
     xdebug("cos_audio_player_task_loop start");
@@ -661,6 +660,7 @@ int cos_dev_is_play_local_music(void)
 
 int cos_dev_media_status(media_info *media)
 {
+    (void)(media);
     xdebug("cos_dev_media_status");
     return 0;
 }

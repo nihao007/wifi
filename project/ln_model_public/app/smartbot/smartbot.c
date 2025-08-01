@@ -5,6 +5,10 @@
 #include "smartbot_protocol.h"
 #include "configuration.h"
 
+#define LOG_TAG     "[SBOT]"
+#define LOG_LEVEL   LOG_LEVEL_DEBUG
+#include <utils/debug/ulog/ulog.h>
+
 typedef struct sbot_message
 {
     sbot_event_t event;
@@ -14,7 +18,7 @@ typedef struct sbot_message
 sbot_message_t;
 
 static OS_Thread_t task_sbot;
-static OS_Queue_t  q_message, q_res;
+static OS_Queue_t  q_message, q_audio_local;
 
 static void (*on_sbot_wakeup)(void);
 static void (*on_sbot_mode_switch)(void);
@@ -83,6 +87,8 @@ static void smartbot_task_entry(void *arg)
                         }
                         break;
                     case SBOT_EVENT_KEYWORDS_WAKEUP:
+                        MODE_CALL(sbot_mode_get(), on_spk_abort);
+                        __attribute__((fallthrough));
                     case SBOT_EVENT_EXTERNAL_WAKEUP:
                         MODE_CALL(sbot_mode_get(), on_conv_start);
                         smartbot_audio_play_local(AUDIO_RES_WAKEUP);
@@ -124,9 +130,9 @@ static void smartbot_task_entry(void *arg)
                     case SBOT_EVENT_AUDIO_OUTPUT_FIN:
                     case SBOT_EVENT_AUDIO_OUTPUT_LOCAL:
                     {
-                        audio_res_t *res = NULL;
+                        sbot_audio_res_t *res = NULL;
                         if (sbot_player_load_res_busy()) break;
-                        if (OS_OK != OS_QueueReceive(&q_res, (void *)&res, 0)) break;
+                        if (OS_OK != OS_QueueReceive(&q_audio_local, (void *)&res, 0)) break;
                         if (sbot_player_load_res(res)) break;
                         sbot_player_push_frame();
                         break;
@@ -147,15 +153,31 @@ static void on_mode_event(sbot_event_t event)
     smartbot_send_event(event, NULL, 0);
 }
 
+static void on_player_started(void)
+{
+    MODE_CALL(sbot_mode_get(), on_spk_start);
+    LOG_I("------------------------------ Start playing -----------------------------\r\n");
+}
+
+static void on_player_stopped(void)
+{
+    MODE_CALL(sbot_mode_get(), on_spk_stop);
+    LOG_I("------------------------------ Stop playing ------------------------------\r\n");
+}
+
 int smartbot_init(void)
 {
     sbot_proto_init();
     sbot_proto_on_event_register(smartbot_send_event);
+
+    sbot_player_on_started(on_player_started);
+    sbot_player_on_stoped(on_player_stopped);
     sbot_player_init(smartbot_send_event);
+
     sbot_mode_register_callback(on_mode_event);
 
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_message, 32, sizeof(sbot_message_t)));
-    LN_ASSERT(OS_OK == OS_QueueCreate(&q_res, 4, sizeof(audio_res_t *)));
+    LN_ASSERT(OS_OK == OS_QueueCreate(&q_audio_local, 4, sizeof(sbot_audio_res_t *)));
     LN_ASSERT(OS_OK == OS_ThreadCreate(&task_sbot
                 , "sbot"
                 , smartbot_task_entry
@@ -209,20 +231,22 @@ void smartbot_on_audio_record_stop(void (*cb))
     on_sbot_on_record_stop = cb;
 }
 
-int smartbot_audio_play_local(audio_res_id_t id)
+int smartbot_audio_play_local(sbot_audio_res_id_t id)
 {
-    audio_res_t *res = audio_res_get(id);
+    sbot_audio_res_t *res = sbot_audio_res_get(id);
     if (NULL == res) RETURN_LOG(LOG_LVL_ERROR, -1, "[SBOT] SmartBot audio get local res %d failed, NULL pointer\r\n", id);
     LOG(LOG_LVL_INFO, "[SBOT] SmartBot audio play local res %d\r\n", id);
-    if (OS_OK != OS_QueueSend(&q_res, (const void *)&res, 0)) RETURN_LOG(LOG_LVL_ERROR, -1, "[SBOT] SmartBot push local res failed, queue full\r\n");
+    if (OS_OK != OS_QueueSend(&q_audio_local, (const void *)&res, 0)) RETURN_LOG(LOG_LVL_ERROR, -1, "[SBOT] SmartBot push local res failed, queue full\r\n");
     smartbot_send_event(SBOT_EVENT_AUDIO_OUTPUT_LOCAL, NULL, 0);
     return 0;
 }
 
-int smartbot_audio_play_stream(const uint8_t *data, uint16_t size, uint8_t format)
+int smartbot_audio_play_stream(sbot_audio_frame_t frame)
 {
-    int ret = sbot_player_load_data(data, size, format);
-    if (ret) RETURN_LOG(LOG_LVL_ERROR, ret, "[SBOT] SmartBot audio play stream load data failed %d\r\n", ret);
+    int ret;
+    // LOG(LOG_LVL_INFO, "[SBOT] SmartBot audio play stream %ld bytes\r\n", frame.size);
+    ret = sbot_player_load_frame(frame, 500);
+    if (ret < 0) return ret;
     smartbot_send_event(SBOT_EVENT_AUDIO_OUTPUT, NULL, 0);
     return 0;
 }

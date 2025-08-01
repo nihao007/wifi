@@ -6,10 +6,12 @@
 #include "coapi_cmd.h"
 #include "coapi_pf_ext.h"
 #include "coapi_dev_thread.h"
+#include "coapi_tts.h"
 
 #include "cos_cfg_autoconfig.h"
 #include "cos_speech_plus.h"
 #include "cos_speech_streaming_resp.h"
+#include "cos_skills_manager.h"
 #include "cos_player.h"
 #include "cos_record.h"
 #include "cos_aicmd.h"
@@ -30,12 +32,15 @@ static cos_speech_streaming_resp_handle_t* speech_plus_streaming_resp_handle = N
 /**
  * @brief 用户在此处统一处理结果,该函数不可阻塞，建议50ms 内返回
  * @param in 用户输入信息
- * @param out 返回信息
+ * @param pout 返回信息
  * @param out_tone 返回tone
  * @param sta 状态； 为0，正常；为1最后一个结果；为-1，异常出错
  */
-static void speech_plus_res_process(char* in, char* content, char* out, char* tone, int sta)
+static void speech_plus_res_process(char* in, char* content, char* pout, char* tone, int sta)
 {
+    (void)(in);
+    (void)(content);
+    (void)(pout);
     if(NULL != tone) {
         xinfo("play sys tone-> %s", tone);
         cos_dev_player_start(tone, NULL, PLAY_TYPE_NET);
@@ -77,6 +82,8 @@ static int speech_plus_exec_func(void *arg, int seqid)
  */
 static void speech_plus_mid_exec_func(char *input_str, int str_len, int seqid)
 {
+    (void)(str_len);
+    (void)(seqid);
     xdebug("speech_plus_mid_exec_func()");
 
     if(NULL != input_str) {
@@ -189,6 +196,7 @@ static void* __dlg_deel_(void *arg)
 
 static void create_dlg_task(void *dlg_stm, int type, int seqid)
 {
+    (void)(seqid);
     dlg_task_arg_t* arg = NULL;
 
     if(NULL == dlg_stm) {
@@ -445,6 +453,7 @@ void cos_speech_plus_start_by_text(char* text)
 
 static void speech_plus_tts_callback(int status, char *data, int seqid)
 {
+    (void)(status);
     xdebug("speech_plus_tts_callback seqid: %d", seqid);
     if(data != NULL) {
         xdebug("speech_plus_tts_callback data: %s", data);
@@ -456,7 +465,7 @@ static void speech_plus_tts_callback(int status, char *data, int seqid)
 void speech_plus_tts_get(const char *tts_str)
 {
     int seqid = 0;
-    seqid = coapi_tts_start(speech_plus_tts_callback, 0, tts_str);
+    seqid = coapi_tts_start(speech_plus_tts_callback, 0, (char *)tts_str);
     xdebug("speech_plus_tts_get: %s  seqid = %d", tts_str, seqid);
 }
 

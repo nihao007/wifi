@@ -13,6 +13,10 @@ target_link_directories(${server_static_target} PUBLIC
     api/lib
 )
 
+target_compile_options(${server_static_target} PRIVATE
+    -Wno-format-nonliteral
+)
+
 target_include_directories(${server_static_target} PRIVATE
     # ${LN_SDK_ROOT}/project/${USER_PROJECT}/bsp
     api/inc/co
@@ -30,6 +34,5 @@ target_include_directories(${server_static_target} PRIVATE
     ${LN_SDK_ROOT}/project/${USER_PROJECT}/app/audio #TODO
     ${LN_SDK_ROOT}/project/${USER_PROJECT}/app/network #TODO
     ${LN_SDK_ROOT}/project/${USER_PROJECT}/app/ota #TODO
-    ${LN_SDK_ROOT}/project/${USER_PROJECT}/app/smartbot #TODO
     ${LN_SDK_ROOT}/project/${USER_PROJECT}/app/servers
 )

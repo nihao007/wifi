@@ -102,6 +102,7 @@ set(UTILS_SRC
     ${COMP_UTILS_DIR}/debug/CmBacktrace/cm_backtrace.c
     ${COMP_UTILS_DIR}/debug/ln_assert.c
     ${COMP_UTILS_DIR}/debug/log.c
+    ${COMP_UTILS_DIR}/debug/ulog/ulog.c
     ${COMP_UTILS_DIR}/fifo/fifobuf.c
     ${COMP_UTILS_DIR}/reboot_trace/reboot_trace.c
     ${COMP_UTILS_DIR}/runtime/runtime.c
@@ -122,6 +123,7 @@ set(UTILS_SRC
     ${COMP_UTILS_DIR}/mempool/mempool.c
     ${COMP_UTILS_DIR}/ringbuffer/ringbuffer.c
     ${COMP_UTILS_DIR}/ringbuffer/ringbuffer_ext.c
+    ${COMP_UTILS_DIR}/linearbuffer/src/linearbuffer.c
 )
 
 include_directories(${COMP_UTILS_DIR})
@@ -131,10 +133,12 @@ include_directories(${COMP_UTILS_DIR}/small_mem)
 include_directories(${COMP_UTILS_DIR}/reboot_trace)
 include_directories(${COMP_UTILS_DIR}/fifo)
 include_directories(${COMP_UTILS_DIR}/debug)
+include_directories(${COMP_UTILS_DIR}/debug/ulog)
 include_directories(${COMP_UTILS_DIR}/debug/CmBacktrace)
 include_directories(${COMP_UTILS_DIR}/linux_compat)
 include_directories(${COMP_UTILS_DIR}/mempool)
 include_directories(${COMP_UTILS_DIR}/ringbuffer)
+include_directories(${COMP_UTILS_DIR}/linearbuffer)
 list(APPEND MODULE_SRC ${UTILS_SRC})
 
 ###################################  serial  ###################################

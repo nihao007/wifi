@@ -1,30 +1,26 @@
-#include "osal/osal.h"
-#include "utils/debug/log.h"
-#include "utils/ringbuffer/ringbuffer.h"
-#include "httpsclient.h"
+#include <osal/osal.h>
+#include <utils/debug/ln_assert.h>
+#include <utils/ringbuffer/ringbuffer.h>
+#include <net/httpsclient/inc/httpsclient.h>
+
 #include "coapi_logger.h"
 #include "coapi_dev_thread.h"
 #include "cos_adapter_player.h"
 #include "cos_cfg_autoconfig.h"
-#include "smartbot.h"
 
-#define NET_PLAY_PERIOD     (40)
+#define LOG_TAG     "[COSPLAYER]"
+#define LOG_LEVEL   LOG_LEVEL_DEBUG
+#include <utils/debug/ulog/ulog.h>
 
-static OS_Thread_t      tid_download;
-static OS_Semaphore_t   sem_play;
-static OS_Timer_t       tim_player;
-static audio_format_t   audio_format;
-
+static OS_Thread_t tid_download;
 static HTTP_INFO *hi = NULL;
-
-static ringbuffer_t rb;
-static uint8_t rb_buffer[2304];
-static uint8_t audio_chunk[80];
-
 static volatile cos_adapter_player_play_status_t local_play_stat = PLAY_STOP;
 static volatile cos_adapter_player_play_status_t net_play_stat = PLAY_STOP;
 
-/**
+static void (*_on_error)(const char *message) = NULL;
+static int  (*_on_incoming_audio)(audio_container_t) = NULL;
+
+/**s
  * @brief char equal case insensitive
  * @param  a                char
  * @param  b                char
@@ -59,65 +55,84 @@ const char *strstr_ci(const char* haystack, const char* needle)
     return NULL;
 }
 
-static audio_format_t url_format_get(const char *url)
+static const char *url_format_get(const char *url)
 {
     if (NULL == url) return 0;
     const char *p = strrchr(url, '.');
-    if (strstr_ci(p, "opus")) return AUDIO_FORMAT_OPUS;
-    if (strstr_ci(p, "mp3")) return AUDIO_FORMAT_MP3;
-    return AUDIO_FORMAT_NSUP;
+    if (strstr_ci(p, "opus")) return "opus";
+    if (strstr_ci(p, "mp3")) return "mp3";
+    return "nsup";
 }
 
-static int https_download_stream_http_callback(const char *recvbuf, int32_t recvbuf_len, int32_t total_bytes, int8_t is_recv_finished)
+static int https_opus_download_callback(const char *recvbuf, int32_t recvbuf_len, int32_t total_bytes, int8_t is_recv_finished)
 {
-    int ret = 0;
-
+    (void)(total_bytes);
     if (is_recv_finished)
     {
         set_net_play_status(PLAY_STOP);
-        goto __EXIT;
+        return 0;
     }
 
-    /* TODO */
-    if (audio_format != AUDIO_FORMAT_OPUS)
+    if (_on_incoming_audio)
     {
-        xdebug("play format: %d, data: %d\r\n", audio_format, recvbuf_len);
-        goto __EXIT;
+        audio_container_t container =
+        {
+            .data = recvbuf,
+            .size = recvbuf_len,
+            .is_stream = 1,
+            .frame_size = 80,
+            .codec = "opus",
+        };
+        return _on_incoming_audio(container);
     }
 
-    ret = ringbuffer_put(&rb, recvbuf, recvbuf_len);
-    if (ret != recvbuf_len)
-    {
-        xerror("ringbuffer overflow\r\n");
-        ret = -1;
-        goto __EXIT;
-    }
-
-    while (ringbuffer_data_len(&rb) >= sizeof(audio_chunk))
-    {
-        LN_ASSERT(sizeof(audio_chunk) == ringbuffer_get(&rb, audio_chunk, sizeof(audio_chunk)));
-        smartbot_audio_play_stream(audio_chunk, sizeof(audio_chunk), AUDIO_FORMAT_OPUS);
-        /* waiting for the play ctrl, stop http download if play ctrl not received */
-        if (OS_OK != OS_SemaphoreWait(&sem_play, NET_PLAY_PERIOD * 2)) return -1;
-    }
-
-__EXIT:
-    return ret;
+    return recvbuf_len;
 }
 
-static void cos_adapter_player_timer_on_frame(void *params)
+static int https_mp3_download_callback(const char *recvbuf, int32_t recvbuf_len, int32_t total_bytes, int8_t is_recv_finished)
 {
-    OS_SemaphoreRelease(&sem_play);
+    (void)(total_bytes);
+    if (is_recv_finished)
+    {
+        set_net_play_status(PLAY_STOP);
+        return 0;
+    }
+
+    if (_on_incoming_audio)
+    {
+        audio_container_t container =
+        {
+            .data = recvbuf,
+            .size = recvbuf_len,
+            .is_stream = 1,
+            .codec = "mp3",
+        };
+        return _on_incoming_audio(container);
+    }
+
+    return recvbuf_len;
 }
 
 static void cos_adapter_player_download_task_entry(void *params)
 {
-    ringbuffer_init(&rb, rb_buffer, sizeof(rb_buffer));
-    OS_TimerStart(&tim_player);
-    http_get_with_callback(hi, (char *)params, https_download_stream_http_callback);
-    /* stop the timer and clean the frame sem */
-    OS_TimerStop(&tim_player);
-    while (OS_OK == OS_SemaphoreWait(&sem_play, 0));
+    const char *url = (const char *)params;
+    const char *format = url_format_get(url);
+
+    if (!strcmp("mp3", format))
+    {
+        http_get_with_callback(hi, (char *)params, https_mp3_download_callback);
+    }
+    else if (!strcmp("opus", format))
+    {
+        http_get_with_callback(hi, (char *)params, https_opus_download_callback);
+    }
+    else
+    {
+        xerror("current only support opus file\r\n");
+        if (_on_error) _on_error("/error/server/format");
+        set_net_play_status(PLAY_STOP);
+    }
+
     OS_ThreadDelete(&tid_download);
 }
 
@@ -136,9 +151,7 @@ void set_net_play_status(cos_adapter_player_play_status_t stat)
 
 void cos_adapter_player_net_music_mode_init(void)
 {
-    if (!OS_TimerIsValid(&tim_player))      LN_ASSERT(OS_OK == OS_TimerCreate(&tim_player, OS_TIMER_PERIODIC, cos_adapter_player_timer_on_frame, NULL, NET_PLAY_PERIOD));
-    if (!OS_SemaphoreIsValid(&sem_play))    LN_ASSERT(OS_OK == OS_SemaphoreCreate(&sem_play, 0, 100));
-    if (NULL == hi)                         LN_ASSERT(NULL != (hi = httpinfo_new()));
+    if (NULL == hi) LN_ASSERT(NULL != (hi = httpinfo_new()));
 }
 
 void cos_adapter_player_net_music_mode_exit(void)
@@ -152,29 +165,24 @@ int cos_adapter_player_net_music_start(char* url)
 
     set_net_play_status(PLAY_START);
 
-    audio_format = url_format_get(url);
-    switch (audio_format)
-    {
-        case AUDIO_FORMAT_MP3:
-        case AUDIO_FORMAT_OPUS:
-            ret = OS_ThreadCreate(&tid_download, "audio_dl", cos_adapter_player_download_task_entry, (void *)url, OS_PRIORITY_NORMAL, 2*1024);
-            if (ret != OS_OK) xerror("cos adapter start failed\r\n");
-            break;
-        default:
-            xerror("current only support opus file\r\n");
-            // 播放本地提示音，提示音频格式不支持
-            smartbot_audio_play_local(AUDIO_RES_FMT_NOT_SUPPORT);
-            set_net_play_status(PLAY_STOP);
-            ret = -1;
-            break;
-    }
+    ret = OS_ThreadCreate(&tid_download
+                    , "audio_dl"
+                    , cos_adapter_player_download_task_entry
+                    , (void *)url
+                    , OS_PRIORITY_NORMAL, 2*1024
+    );
+
+    if (ret != OS_OK) xerror("cos adapter start failed\r\n");
 
     return ret;
 }
 
 void cos_adapter_player_net_music_stop(void)
 {
-    if (OS_TimerIsActive(&tim_player)) OS_TimerStop(&tim_player);
     set_net_play_status(PLAY_STOP);
     return;
 }
+
+void cos_adapter_player_on_incoming_audio(int (*cb)(audio_container_t)) { _on_incoming_audio = cb; }
+
+void cos_adapter_player_on_error(void (*cb)(const char *message)) { _on_error = cb; }

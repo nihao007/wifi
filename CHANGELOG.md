@@ -1,6 +1,21 @@
 # CHANGELOG
 ---
 
+## lightning-v2.0.0-r6
+
+- 修复句首丢字和句尾多字，增加单工问答模式
+- 更新各个对话模式下的配置
+- 优化 audio buffer的实现，改进为 audio stream
+- 音频处理开发
+    - 解耦server\audio\smartbot模块
+    - audio processor 开发，搭建 MP3 decoder、MP3 resample、Opus bypass 处理模块
+    - 修复酷旗server编译警告，修复minimp3编译警告
+    - audio pipeline 开发，调通xiaozhi和cos的opus bypass
+- 增加ulog
+- 增加 linearbuffer
+- 增加vad灵敏度调节指令
+- 增加宏定义，开启录音功能，搭配上位机使用
+
 ## lightning-v2.0.0-r5
 
 * 修复多次切换模式后，唤醒对话异常的问题

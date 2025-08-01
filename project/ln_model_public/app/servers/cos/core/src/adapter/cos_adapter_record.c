@@ -1,4 +1,5 @@
 #include "coapi_logger.h"
+#include "coapi_dev_basic.h"
 #include "cos_adapter_record.h"
 #include "cos_cfg_autoconfig.h"
 
@@ -11,7 +12,7 @@
 #define RB_BUFFER_SIZE (OPUS_FRAME_SIZE * 32)
 static uint8_t rb_buff[RB_BUFFER_SIZE] = {0};
 // 全局环形缓冲区指针
-static volatile ringbuffer_t *rb = NULL;
+static ringbuffer_t *rb = NULL;
 // 全局环形缓冲区锁
 OS_Mutex_t mutex;
 
@@ -24,7 +25,7 @@ int cos_adapter_record_init(void)
     if (rb == NULL) {
         if (OS_OK != OS_MutexCreate(&mutex)) {
             xdebug("Create mutex failed.\r\n");
-            return NULL;
+            return 0;
         }
         OS_MutexLock(&mutex, OS_WAIT_FOREVER);
         rb = OS_Malloc(sizeof(ringbuffer_t));

@@ -199,6 +199,7 @@ int cos_skills_manager_init(void)
  */
 cos_skills_manager_cloud_skill_init_func_t cos_skills_cloud_skill_init_func_match(char *domain)
 {
+    (void)(domain);
 	xinfo("current ver not support");
 	return NULL;
 }

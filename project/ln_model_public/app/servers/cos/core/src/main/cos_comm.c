@@ -21,6 +21,7 @@
 
 static void cos_sync_callback(int cmdid, sync_item *sync, int seq)
 {
+    (void)(seq);
     /* 用于标记是否反馈或者请求云端 */
     int cbcmd = 0;
 
@@ -225,6 +226,8 @@ static void cos_sync_callback(int cmdid, sync_item *sync, int seq)
 
 static void cos_timer_callback(timer_info **timer, char *event, int cnt, int status, int tick, unsigned char mode, int seq)
 {
+    (void)(event);
+    (void)(seq);
     if (timer == NULL)
         return;
 
@@ -296,6 +299,7 @@ static void cos_timer_callback(timer_info **timer, char *event, int cnt, int sta
 
 static void cos_audio_callback(audio_info *audio, int status, int seq)
 {
+    (void)(seq);
     if (audio == NULL) {
         return;
     }
@@ -408,6 +412,8 @@ static void cos_ota_callback(ota_info *ota, int status)
 
 static void cos_json_callback(char *str, int len, int seq)
 {
+    (void)(len);
+    (void)(seq);
     if (str == NULL)
         return;
 
@@ -420,6 +426,7 @@ static void cos_json_callback(char *str, int len, int seq)
 
 static void cos_media_callback(media_info *media, int status, int seq)
 {
+    (void)(seq);
     if (media == NULL) {
         return;
     }
@@ -437,7 +444,6 @@ static void cos_media_callback(media_info *media, int status, int seq)
 
 static void cos_funchub_callback(funchub_info *info, int seq)
 {
-    extern struct sys_heap sram_heap;
     if (info == NULL) {
         return;
     }
