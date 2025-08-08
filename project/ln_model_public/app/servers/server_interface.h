@@ -14,8 +14,9 @@ typedef struct audio_container
     const char *data;
     uint16_t size;
     uint32_t is_stream  :  1;   /* Frame: 0, Stream: 1 */
+    uint32_t is_fin     :  1;
     uint32_t frame_size : 10;
-    uint32_t            : 21;
+    uint32_t            : 20;
     char codec[10];
 }
 audio_container_t;

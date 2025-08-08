@@ -28,24 +28,28 @@ extern "C" {
  * @addtogroup audio
  * @{
  */
-#define CONFIG_AUDIO_STEAM_BUFFER_SIZE      (1024*3)
+#define CONFIG_AUDIO_STEAM_BUFFER_SIZE      (10*1024)
 /** @} */
 
 /**
  * @addtogroup smartbot
  * @{
  */
-#ifdef CONFIG_SERVER_IMPL_XUNFEI
-    #define CONFIG_SMARTBOT_FLOWCTRL_USING_IO
-#else
-    #define CONFIG_SMARTBOT_FLOWCTRL_USING_ACK
-#endif
+#define CONFIG_SMARTBOT_FLOWCTRL_USING_IO   (1)
 
-#ifdef CONFIG_SMARTBOT_FLOWCTRL_USING_IO
+#if defined(CONFIG_SMARTBOT_FLOWCTRL_USING_IO) && CONFIG_SMARTBOT_FLOWCTRL_USING_IO
     #define CONFIG_SMARTBOT_FC_IO_PORT                      (GPIOA_BASE)
     #define CONFIG_SMARTBOT_FC_IO_PIN                       (GPIO_PIN_5)
     #define CONFIG_SMARTBOT_FC_IO_ACTIVE_HIGH               (1)
 #endif
+/** @} */
+
+/**
+ * @addtogroup debug
+ * @{
+ */
+#define CONFIG_DEBUG_MALLOC_TRACE_ENABLE                    (0)
+#define CONFIG_DEBUG_MALLOC_TRACE_THRESHOLD                 (1024)
 /** @} */
 
 #ifdef __cplusplus

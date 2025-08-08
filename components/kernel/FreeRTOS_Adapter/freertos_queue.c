@@ -157,6 +157,44 @@ OS_Status OS_QueueReceive(OS_Queue_t *queue, void *item, OS_Time_t waitMS)
 	return OS_OK;
 }
 
+/**
+ * @brief Peak (read) an item from the queue
+ * @param[in] queue Pointer to the queue object
+ * @param[in] item Pointer to the memory into which the received data will be
+ *                 copied. The length of the buffer must be at least equal to
+ *                 the queue item size which is set when the queue is created.
+ * @param[in] waitMS The maximum amount of time the thread should remain in the
+ *                   blocked state to wait for data to become available on the
+ *                   queue, should the queue already be empty.
+ *                   HAL_WAIT_FOREVER for waiting forever, zero for no waiting.
+ * @retval OS_Status, OS_OK on success
+ */
+OS_Status OS_QueuePeak(OS_Queue_t *queue, void *item, OS_Time_t waitMS)
+{
+	BaseType_t ret;
+
+	OS_HANDLE_ASSERT(OS_QueueIsValid(queue), queue->handle);
+
+	if (OS_IsISRContext()) 
+	{
+		ret = xQueuePeekFromISR(queue->handle, item);
+		if (ret != pdPASS) {
+			OS_DBG("%s() fail @ %d\r\n", __func__, __LINE__);
+			return OS_FAIL;
+		}
+	} 
+	else 
+	{
+		ret = xQueuePeek(queue->handle, item, OS_CalcWaitTicks(waitMS));
+		if (ret != pdPASS) {
+			OS_DBG("%s() fail @ %d, %"OS_TIME_F" ms\r\n", __func__, __LINE__, waitMS);
+			return OS_FAIL;
+		}
+	}
+
+	return OS_OK;
+}
+
 int OS_QueueMessagesWaiting(OS_Queue_t *queue)
 {
     OS_HANDLE_ASSERT(OS_QueueIsValid(queue), queue->handle);

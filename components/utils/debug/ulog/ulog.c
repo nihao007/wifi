@@ -1,4 +1,5 @@
 #include <stddef.h>
+#include <ctype.h>
 #include <utils/debug/ulog/ulog.h>
 
 void log_hex(const char *name, size_t width, const void *buf, size_t size)

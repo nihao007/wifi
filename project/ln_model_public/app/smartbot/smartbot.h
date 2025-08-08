@@ -35,6 +35,8 @@ int smartbot_audio_play_stream(sbot_audio_frame_t frame);
 
 int smartbot_audio_set_volume(uint8_t vol);
 
+void smartbot_set_idle(void);
+
 void smartbot_restart(void);
 
 void smartbot_load_mode(void);

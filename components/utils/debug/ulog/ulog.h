@@ -66,7 +66,9 @@ void log_hex(const char *name, size_t width, const void *buf, size_t size);
 
 #if LOG_LEVEL < LOG_LEVEL_DEBUG
     #undef LOG_D
+    #undef LOG_HEX
     #define LOG_D(...)
+    #define LOG_HEX(...)
 #endif
 
 #if LOG_LEVEL < LOG_LEVEL_INFO

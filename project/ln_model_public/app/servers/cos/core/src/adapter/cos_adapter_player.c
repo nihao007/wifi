@@ -92,39 +92,44 @@ static int https_opus_download_callback(const char *recvbuf, int32_t recvbuf_len
 static int https_mp3_download_callback(const char *recvbuf, int32_t recvbuf_len, int32_t total_bytes, int8_t is_recv_finished)
 {
     (void)(total_bytes);
-    if (is_recv_finished)
-    {
-        set_net_play_status(PLAY_STOP);
-        return 0;
-    }
+
+    const char *data = is_recv_finished ? NULL : recvbuf;
+    int size = is_recv_finished ? 0 : recvbuf_len;
+    int ret = size;
 
     if (_on_incoming_audio)
     {
         audio_container_t container =
         {
-            .data = recvbuf,
-            .size = recvbuf_len,
+            .data = data,
+            .size = size,
             .is_stream = 1,
+            .is_fin = is_recv_finished,
             .codec = "mp3",
         };
-        return _on_incoming_audio(container);
+        ret = _on_incoming_audio(container);
     }
 
-    return recvbuf_len;
+    if (is_recv_finished)
+    {
+        set_net_play_status(PLAY_STOP);
+    }
+
+    return ret;
 }
 
 static void cos_adapter_player_download_task_entry(void *params)
 {
-    const char *url = (const char *)params;
+    char *url = (char *)params;
     const char *format = url_format_get(url);
 
     if (!strcmp("mp3", format))
     {
-        http_get_with_callback(hi, (char *)params, https_mp3_download_callback);
+        http_get_with_callback(hi, url, https_mp3_download_callback);
     }
     else if (!strcmp("opus", format))
     {
-        http_get_with_callback(hi, (char *)params, https_opus_download_callback);
+        http_get_with_callback(hi, url, https_opus_download_callback);
     }
     else
     {
@@ -169,7 +174,7 @@ int cos_adapter_player_net_music_start(char* url)
                     , "audio_dl"
                     , cos_adapter_player_download_task_entry
                     , (void *)url
-                    , OS_PRIORITY_NORMAL, 2*1024
+                    , OS_PRIORITY_NORMAL, 3*1024
     );
 
     if (ret != OS_OK) xerror("cos adapter start failed\r\n");

@@ -1,20 +1,48 @@
 # CHANGELOG
 ---
 
+## lightning-v2.1.0-r1
+
+* 支持小智重定向到本地PC工具，支持录音和推流用于测试
+* 修复云端与语音芯片状态不同步的问题
+    * wifi芯片复位后，主动复位语音芯片，保持状态同步
+    * wifi芯片收到云端结束对话后，主动复位语音芯片的vad状态
+* 修复网络异常导致的发送队列阻塞，修复连接异常断开后LED仍然亮着的问题
+* 默认使用io流控
+* 增加MP3解码demo，支持基础的helix和minimp3解码
+* 酷旗云对接
+    * 云端分别下发opus和mp3的数据的处理逻辑开发
+    * 增加实际播放状态维护，切换播放格式时等待之前的数据播完再切，防止尾音截断
+* mp3 解码流内存问题修复，mixer sample数量错误导致合并错误，resample sample size错误导致内存越界
+* os queue增加peek支持
+* 增加内存分配调试信息trace
+    * 通过CONFIG_DEBUG_MALLOC_TRACE_ENABLE控制开启
+    * 通过CONFIG_DEBUG_MALLOC_TRACE_THRESHOLD限制追踪的分配区域大小
+* 增加helix源码，使用helix代替minimp3，评估内存和解码算力
+    * MP3解码使用helix
+    * 修复mixer异常通道处理问题
+    * 修复smartbot player流控问题，仅允许队列中存在一帧播报数据
+* mp3解码开发
+    * 修正多线程audio stream操作导致的异常
+    * 调通MP3数据流pipeline通道，优化MP3dec的栈，将大内存变量修改为static，优化audio process线程栈空间
+    * MP3解码和重采样集成，增加mixer，混合双通道音频为单通道
+    * 修复cos server端的finsh标志位传递错误导致的解码线程无法退出
+* ulog更新宏开关控制，将LOG_HEX纳入DEBUG级别管理
+
 ## lightning-v2.0.0-r6
 
-- 修复句首丢字和句尾多字，增加单工问答模式
-- 更新各个对话模式下的配置
-- 优化 audio buffer的实现，改进为 audio stream
-- 音频处理开发
-    - 解耦server\audio\smartbot模块
-    - audio processor 开发，搭建 MP3 decoder、MP3 resample、Opus bypass 处理模块
-    - 修复酷旗server编译警告，修复minimp3编译警告
-    - audio pipeline 开发，调通xiaozhi和cos的opus bypass
-- 增加ulog
-- 增加 linearbuffer
-- 增加vad灵敏度调节指令
-- 增加宏定义，开启录音功能，搭配上位机使用
+* 修复句首丢字和句尾多字，增加单工问答模式
+* 更新各个对话模式下的配置
+* 优化 audio buffer的实现，改进为 audio stream
+* 音频处理开发
+    * 解耦server\audio\smartbot模块
+    * audio processor 开发，搭建 MP3 decoder、MP3 resample、Opus bypass 处理模块
+    * 修复酷旗server编译警告，修复minimp3编译警告
+    * audio pipeline 开发，调通xiaozhi和cos的opus bypass
+* 增加ulog
+* 增加 linearbuffer
+* 增加vad灵敏度调节指令
+* 增加宏定义，开启录音功能，搭配上位机使用
 
 ## lightning-v2.0.0-r5
 

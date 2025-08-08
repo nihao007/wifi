@@ -70,5 +70,10 @@
 
 #define HTTP_REDIR_LN              1
 
+extern void usr_app_malloc_trace(unsigned int addr, unsigned int size);
+extern void usr_app_free_trace(unsigned int addr, unsigned int size);
+#define traceMALLOC usr_app_malloc_trace
+#define traceFREE usr_app_free_trace
+
 #endif /* _PROJ_CONFIG_H_ */
 

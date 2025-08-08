@@ -140,6 +140,7 @@ static int _server_on_incoming_audio(audio_container_t container)
         .size = container.size,
         .frame_size = container.frame_size,
         .is_stream = container.is_stream,
+        .is_fin = container.is_fin,
     };
 
     if (!strcmp(container.codec, "mp3"))
@@ -175,8 +176,9 @@ static void _server_on_connected(bool connected)
 
 static void _server_on_active(bool active)
 {
-    if (active) hal_gpio_pin_reset(CONFIG_NET_STATUS_PORT, CONFIG_NET_STATUS_PIN);
-    else hal_gpio_pin_set(CONFIG_NET_STATUS_PORT, CONFIG_NET_STATUS_PIN);
+    void (*_ioctrl)(uint32_t, gpio_pin_t) = active ? hal_gpio_pin_reset : hal_gpio_pin_set;
+    _ioctrl(CONFIG_NET_STATUS_PORT, CONFIG_NET_STATUS_PIN);
+    if (!active) smartbot_set_idle();
 }
 
 static void _server_on_transmit_done(bool succ)
@@ -316,6 +318,8 @@ void creat_usr_app_task(void)
                                             CLK_G_UART1 | CLK_G_UART2 | CLK_G_WDT | CLK_G_TIM1 | CLK_G_TIM2 | CLK_G_MAC | CLK_G_DMA | CLK_G_RF | CLK_G_ADV_TIMER| CLK_G_TRNG);
     }
 
+    ota_upgrage_core0_reset();
+
 #if defined(CONFIG_LICENSE_ENABLE) && CONFIG_LICENSE_ENABLE
 #if defined(CONFIG_LICENSE_ERASE) && CONFIG_LICENSE_ERASE
     hal_flash_security_area_erase(0);
@@ -370,3 +374,27 @@ void creat_usr_app_task(void)
                 VERSION_STRING, LN882H_SDK_BUILD_DATE_TIME, LN882H_SDK_VERSION);
     }
 }
+
+#if defined(CONFIG_DEBUG_MALLOC_TRACE_ENABLE) && CONFIG_DEBUG_MALLOC_TRACE_ENABLE
+void usr_app_malloc_trace(unsigned int addr, unsigned int size)
+{
+    if (addr == 0)
+    {
+        LOG_W("Malloc failed, mem: %08X %d, space: %d", addr, size, OS_GetFreeHeapSize());
+    }
+    else if (size > CONFIG_DEBUG_MALLOC_TRACE_THRESHOLD)
+    {
+        LOG_W("Malloc huge mem: %08X %d, space: %d", addr, size, OS_GetFreeHeapSize());
+    }
+}
+void usr_app_free_trace(unsigned int addr, unsigned int size)
+{
+    if (size > CONFIG_DEBUG_MALLOC_TRACE_THRESHOLD)
+    {
+        LOG_W("Free huge mem: %08X %d, space: %d", addr, size, OS_GetFreeHeapSize());
+    }
+}
+#else
+void usr_app_malloc_trace(unsigned int addr, unsigned int size) { LN_UNUSED(addr); LN_UNUSED(size); }
+void usr_app_free_trace(unsigned int addr, unsigned int size) { LN_UNUSED(addr); LN_UNUSED(size); }
+#endif

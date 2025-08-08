@@ -6,15 +6,17 @@
 #include <audio/audio_pipeline.h>
 
 #define LOG_TAG     "[APIPE]"
-#define LOG_LEVEL   LOG_LEVEL_DEBUG
+#define LOG_LEVEL   LOG_LEVEL_INFO
 #include <utils/debug/ulog/ulog.h>
 
 static void (*_on_audio_sink)(audio_chunk_t);
 
+static OS_Thread_t t_pipeline;
 static OS_Semaphore_t sem_source;
 static aproc_opus_bypass_t aproc_opus_bypass;
 static aproc_mp3_decoder_t aproc_mp3_dec;
-static aproc_mp3_resample_t aproc_mp3_resample;
+static aproc_pcm_resample_t aproc_pcm_resample;
+static aproc_pcm_mixer_t aproc_pcm_mixer;
 
 static audio_processor_t *audio_pipeline_get(audio_fmt_t fmt)
 {
@@ -45,7 +47,13 @@ static audio_chunk_t audio_pipeline_run(audio_processor_t *proc, audio_chunk_t s
     {
         intermediate = (audio_chunk_t){0};
         if (proc->setup) proc->setup(proc);
-        if (proc->process) proc->process(proc, &input, &intermediate);
+        if (proc->process)
+        {
+            int ret = proc->process(proc, &input, &intermediate);
+            if (ret < 0) break;
+        }
+        LOG_D("Pipeline Processor {%s} produced: format{%d} size{%ld} alloc{%d}"
+                    ,proc->name , intermediate.format, intermediate.size, intermediate.alloc);
         if (proc->teardown) proc->teardown(proc);
         input = intermediate;
         proc = proc->next;
@@ -75,6 +83,7 @@ static void audio_pipeline_task_entry(void *params)
         while (1)
         {
             data = audio_stream_peek(0, &info, &size);
+            LOG_D("Audio peek: data{%p} size{%ld} space{%ld} stack{%ld}", data, size, audio_stream_space_len(), OS_ThreadGetStackMinFreeSize(&t_pipeline));
             if (NULL == data)
             {
                 break;
@@ -95,19 +104,24 @@ static void audio_pipeline_task_entry(void *params)
                 .frame_size = info.frame_size,
                 .data = data,
                 .size = size,
+                .is_fin = info.is_fin,
             };
 
             sink = audio_pipeline_run(pipeline, source);
-            if (!sink.data)
-            {
-                break;
-            }
-
-            if (_on_audio_sink) _on_audio_sink(sink);
-
             if (sink.consumed)
             {
                 audio_stream_consume_data(sink.consumed);
+                LOG_D("Consumed{%ld} Space{%ld}", sink.consumed, audio_stream_space_len());
+            }
+
+            if (sink.data)
+            {
+                LOG_D("Sink: size{%ld} format{%d}", sink.size, sink.format);
+                if (_on_audio_sink) _on_audio_sink(sink);
+            }
+            else
+            {
+                break;
             }
         }
     }
@@ -115,25 +129,25 @@ static void audio_pipeline_task_entry(void *params)
 
 int audio_pipeline_init(void)
 {
-    static OS_Thread_t tid;
-
     audio_stream_init();
 
     /* initialize pipeline for mp3 */
     aproc_mp3_decoder_init(&aproc_mp3_dec);
-    aproc_mp3_resample_init(&aproc_mp3_resample);
-    audio_process_set_next(&aproc_mp3_dec.base, &aproc_mp3_resample.base);
+    aproc_pcm_mixer_init(&aproc_pcm_mixer);
+    aproc_pcm_resample_init(&aproc_pcm_resample);
+    audio_process_set_next(&aproc_mp3_dec.base, &aproc_pcm_mixer.base);
+    audio_process_set_next(&aproc_pcm_mixer.base, &aproc_pcm_resample.base);
     /* initialize pipeline for opus */
     aproc_opus_bypass_init(&aproc_opus_bypass);
 
-    LN_ASSERT(OS_OK == OS_SemaphoreCreate(&sem_source, 0, 100));
+    LN_ASSERT(OS_OK == OS_SemaphoreCreate(&sem_source, 0, 5));
 
-    LN_ASSERT(OS_OK == OS_ThreadCreate(&tid
+    LN_ASSERT(OS_OK == OS_ThreadCreate(&t_pipeline
                             , "audpipe"
                             , audio_pipeline_task_entry
                             , NULL
                             , OS_PRIORITY_NORMAL
-                            , 1024)
+                            , 1024 * 3)
     );
 
     return 0;
@@ -145,8 +159,9 @@ int audio_pipeline_process(audio_chunk_t audio)
 
     LN_ASSERT(OS_SemaphoreIsValid(&sem_source));
 
-    uint32_t tmo_tick = OS_GetTicks() + OS_MSecsToTicks(2000);
+    uint32_t tmo_tick = OS_GetTicks() + OS_MSecsToTicks(5000);
     /* blocking */
+    LOG_D("Audio stream write wait{%ld/%ld} format{%d}", audio.size, audio_stream_space_len(), audio.format);
     while (OS_GetTicks() < tmo_tick)
     {
         if (audio.size <= audio_stream_space_len())
@@ -156,7 +171,9 @@ int audio_pipeline_process(audio_chunk_t audio)
                 .format = audio.format,
                 .frame_size = audio.frame_size,
                 .is_stream = audio.is_stream,
+                .is_fin = audio.is_fin,
             };
+            LOG_D("Audio stream write{%ld/%ld} format{%d}", audio.size, audio_stream_space_len(), audio.format);
             if (audio.is_stream) ret = audio_stream_extend_data(info, audio.data, audio.size);
             else                 ret = audio_stream_append_data(info, audio.data, audio.size);
             OS_SemaphoreRelease(&sem_source);
@@ -165,6 +182,7 @@ int audio_pipeline_process(audio_chunk_t audio)
         OS_MsDelay(10);
     }
     /* timeout, return failure */
+    LOG_E("Audio stream write timeout");
     return -1;
 }
 

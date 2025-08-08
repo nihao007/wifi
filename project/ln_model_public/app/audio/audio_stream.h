@@ -29,8 +29,9 @@ typedef struct audio_info
     uint8_t         bit_depth;      /**< Bit depth in bits (e.g., 16) */
     uint8_t         channels;       /**< Number of audio channels (1=mono, 2=stereo) */
     uint32_t        is_stream  :  1;
+    uint32_t        is_fin     :  1;
     uint32_t        frame_size : 10;
-    uint32_t                   : 21;
+    uint32_t                   : 20;
 }
 audio_info_t;
 

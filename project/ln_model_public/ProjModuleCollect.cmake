@@ -141,6 +141,19 @@ include_directories(${COMP_UTILS_DIR}/ringbuffer)
 include_directories(${COMP_UTILS_DIR}/linearbuffer)
 list(APPEND MODULE_SRC ${UTILS_SRC})
 
+###################################  helix  ###################################
+
+file(GLOB HELIX_SRC ${LN_SDK_ROOT}/components/codec/helix/*.c ${LN_SDK_ROOT}/components/codec/helix/real/*.c)
+list(REMOVE_ITEM HELIX_SRC ${LN_SDK_ROOT}/components/codec/helix/real/polyphase.c)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    set(ASM_FILES "${LN_SDK_ROOT}/components/codec/helix/real/arm/asmmisc_gcc.s" "${LN_SDK_ROOT}/components/codec/helix//real/arm/asmpoly_thumb2_gcc.s")
+else()
+    message(FATAL_ERROR "Unsupported toolchain")
+endif()
+list(APPEND HELIX_SRC ${ASM_FILES})
+include_directories("${LN_SDK_ROOT}/components/codec/helix/pub" "${LN_SDK_ROOT}/components/codec/helix/real")
+list(APPEND MODULE_SRC ${HELIX_SRC})
+
 ###################################  serial  ###################################
 file(GLOB_RECURSE  SERIAL_SRC  ${COMP_SERIAL_DIR}/*.c)
 include_directories(${COMP_SERIAL_DIR})

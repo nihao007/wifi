@@ -26,6 +26,12 @@ static list_t HEAD = LIST_OBJECT_INIT(HEAD);
 static linearbuffer_t lb;
 static uint8_t lb_buffer[AS_BUFFER_SIZE];
 
+static inline bool audio_stream_context_can_merge(audio_info_t *curr, audio_info_t *append)
+{
+    return (curr->format == append->format &&
+            curr->is_stream == append->is_stream);
+}
+
 int audio_stream_init(void)
 {
     if (!OS_MutexIsValid(&lock))
@@ -101,15 +107,22 @@ int audio_stream_extend_data(audio_info_t info, const uint8_t *data, uint32_t si
     }
 
     ctx = list_entry((&HEAD)->prev, audio_ctx_t, list);
-    if (memcmp(&ctx->info, &info, sizeof(audio_info_t)) != 0)
+    OS_MutexLock(&lock, OS_WAIT_FOREVER);
+    if (!audio_stream_context_can_merge(&ctx->info, &info))
     {
-        LOG_W("Audio stream extend failed, info not match, try append.");
         goto __APPEND;
     }
-
-    OS_MutexLock(&lock, OS_WAIT_FOREVER);
-    wr_size = linearbuffer_push(&lb, data, size);
-    ctx->size += wr_size;
+    if (info.is_fin)
+    {
+        if (size) wr_size = linearbuffer_push(&lb, data, size);
+        ctx->size += wr_size;
+        ctx->info.is_fin = 1;
+    }
+    else
+    {
+        wr_size = linearbuffer_push(&lb, data, size);
+        ctx->size += wr_size;
+    }
     OS_MutexUnlock(&lock);
     if (wr_size != (int)size)
     {
@@ -119,12 +132,15 @@ int audio_stream_extend_data(audio_info_t info, const uint8_t *data, uint32_t si
     return wr_size;
 
 __APPEND:
+    OS_MutexUnlock(&lock);
+    LOG_W("Audio stream extend failed, try append.");
     return audio_stream_append_data(info, data, size);
 }
 
 uint8_t *audio_stream_peek(uint32_t size_required, audio_info_t *info, uint32_t *size_ctx)
 {
     audio_ctx_t *ctx = NULL;
+    uint8_t *ret = NULL;
 
     if (list_isempty(&HEAD))
     {
@@ -132,17 +148,19 @@ uint8_t *audio_stream_peek(uint32_t size_required, audio_info_t *info, uint32_t 
         return NULL;
     }
 
+    OS_MutexLock(&lock, OS_WAIT_FOREVER);
+
     ctx = list_first_entry(&HEAD, audio_ctx_t, list);
-    if (ctx->size < size_required)
+    if (ctx->size >= size_required)
     {
-        LOG_D("Audio stream data not ready");
-        return NULL;
+        if (info) *info = ctx->info;
+        if (size_ctx) *size_ctx = ctx->size;
+        ret = lb.bp;
     }
 
-    if (info) *info = ctx->info;
-    if (size_ctx) *size_ctx = ctx->size;
+    OS_MutexUnlock(&lock);
 
-    return lb.bp;
+    return ret;
 }
 
 int audio_stream_consume_data(uint32_t size)
@@ -151,17 +169,17 @@ int audio_stream_consume_data(uint32_t size)
 
     if (list_isempty(&HEAD))
     {
-        LOG_E("Audio stream empty, consume failed");
+        LOG_D("Audio stream empty, consume failed");
         return -1;
     }
+
+    OS_MutexLock(&lock, OS_WAIT_FOREVER);
 
     ctx = list_first_entry(&HEAD, audio_ctx_t, list);
     if (size > ctx->size)
     {
         size = ctx->size;
     }
-
-    OS_MutexLock(&lock, OS_WAIT_FOREVER);
 
     /* update linearbuffer */
     linearbuffer_pop(&lb, NULL, size);
@@ -201,12 +219,20 @@ int audio_stream_clear(void)
 
 int audio_stream_is_empty(void)
 {
-    return list_isempty(&HEAD);
+    int ret = 0;
+    OS_MutexLock(&lock, OS_WAIT_FOREVER);
+    ret = list_isempty(&HEAD);
+    OS_MutexUnlock(&lock);
+    return ret;
 }
 
 uint32_t audio_stream_space_len(void)
 {
-    return linearbuffer_space_len(&lb);
+    uint32_t ret = 0;
+    OS_MutexLock(&lock, OS_WAIT_FOREVER);
+    ret = linearbuffer_space_len(&lb);
+    OS_MutexUnlock(&lock);
+    return ret;
 }
 
 void audio_stream_show(void)

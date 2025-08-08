@@ -19,6 +19,10 @@
 #include "server_interface.h"
 #include "mcp.h"
 
+#define LOG_TAG     "[XZ]"
+#define LOG_LEVEL   LOG_LEVEL_INFO
+#include <utils/debug/ulog/ulog.h>
+
 #define AES_NONCE_CNT_SIZE          (16)
 #define AES_KEY_SIZE                (16)
 #define UDP_RECV_BUF_SIZE           (256)
@@ -631,6 +635,7 @@ static void server_task_entry(void *params)
                 xz->is_session_valid = false;
                 mbedtls_aes_free(&xz->aes.aes_ctx);
                 audio_udp_deinit(&xz->udp);
+                if (_on_active) _on_active(false);
                 if (_on_connected) _on_connected(false);
                 break;
             case SERVER_EVENT_SESSION_GOODBYE:
@@ -706,14 +711,22 @@ static void udp_rx_task_entry(void *params)
 
     while(1)
     {
+#if !SERVER_REDIRECT_TO_LOCAL
         if (server_is_connected() && (xz->udp.socket != -1))
+#endif
         {
             int rcv_size = recvfrom(xz->udp.socket, udp_recv, UDP_RECV_BUF_SIZE, 0, (struct sockaddr*)&xz->udp._from, &addr_len);
             if(rcv_size > 0)
             {
                 // LOG(LOG_LVL_INFO, "udp recv %d bytes.\r\n", rcv_size);
                 memset(temp_out, 0, sizeof(temp_out));
+#if SERVER_REDIRECT_TO_LOCAL
+                LOG_HEX("UDPRX", 32, udp_recv, rcv_size);
+                rcv_size += 16;
+                memcpy(temp_out, udp_recv, rcv_size);
+#else
                 opus_packet_decrypt(&xz->aes, &xz->audio, udp_recv, rcv_size, temp_out);
+#endif
                 audio_container_t container =
                 {
                     .data = (const char *)temp_out,
@@ -794,7 +807,7 @@ int server_send_audio(const uint8_t *data, uint16_t len)
     if (OS_OK != OS_QueueSend(&q_tx, &packet, 0))
     {
         OS_Free((void *)data);
-        RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] Audio queue send failed\r\n", __func__, __LINE__);
+        LOG(LOG_LVL_ERROR, "[%s-%d] Audio queue send failed\r\n", __func__, __LINE__);
     }
     return server_message_send(SERVER_EVENT_SEND, NULL, 0);
 }

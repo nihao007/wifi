@@ -28,6 +28,8 @@ typedef enum sbot_event
     SBOT_EVENT_BTN_DOUBLE_CLICK     = 17,
     SBOT_EVENT_BTN_LONGPRESS        = 18,
     SBOT_EVENT_BTN_RELEASE          = 19,
+    SBOT_EVENT_SLAVE_SPEAK_PLAYING  = 20,
+    SBOT_EVENT_SLAVE_SPEAK_END      = 21,
 }
 sbot_event_t;
 

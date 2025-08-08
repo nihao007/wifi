@@ -103,6 +103,12 @@ struct __PACKED__ sbot_cmd_wakeup_confirm
     uint8_t     setcode;
 };
 
+struct __PACKED__ sbot_cmd_event_notify
+{
+    uint8_t     cmd;
+    uint32_t    event;
+};
+
 #ifdef __cplusplus
 }
 #endif

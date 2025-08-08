@@ -6,6 +6,10 @@
 #include "smartbot_cmd.h"
 #include "smartbot_protocol.h"
 
+#define LOG_TAG     "[SBOTPROTO]"
+#define LOG_LEVEL   LOG_LEVEL_INFO
+#include "utils/debug/ulog/ulog.h"
+
 #define SBOT_FRAME_HEAD             (0xAA55)
 #define SBOT_FRAME_CMD              (0x92)
 #define SBOT_FRAME_VER_REQ          (0x00)
@@ -41,6 +45,7 @@ typedef enum sbot_subcmd
     SBOT_SUBCMD_SET_OFFLINE_CONFIG     = 0x07,
     SBOT_SUBCMD_GET_OFFLINE_WAKEUP     = 0x08,
     SBOT_SUBCMD_GET_TIME_OUT           = 0x09,
+    SBOT_SUBCMD_EVENT_NOTIFY           = 0x0F,
 }
 sbot_subcmd_t;
 
@@ -64,6 +69,14 @@ typedef enum sbot_spk_indicator
     SBOT_SPK_INDI_STOP  = 2,
 }
 sbot_spk_indi_t;
+
+typedef enum sbot_notify_event
+{
+    SBOT_NOTIFY_EVENT_SPEAK_START           = 0x01,
+    SBOT_NOTIFY_EVENT_SPEAK_EMPTY           = 0x02,
+    SBOT_NOTIFY_EVENT_SPEAK_END             = 0x03,
+}
+sbot_notify_event_t;
 
 typedef enum sbot_proto_event
 {
@@ -285,6 +298,22 @@ static void sbot_subcmd_process(sbot_frame_t *frame)
         case SBOT_SUBCMD_GET_TIME_OUT:
             if (_on_event) _on_event(SBOT_EVENT_DEACTIVATED, NULL, 0);
             break;
+        case SBOT_SUBCMD_EVENT_NOTIFY:
+            if (!_on_event) break;
+            struct sbot_cmd_event_notify *event_data = (struct sbot_cmd_event_notify *)frame->data;
+            switch (sbot_le2be_u32(event_data->event))
+            {
+                case SBOT_NOTIFY_EVENT_SPEAK_START:
+                    _on_event(SBOT_EVENT_SLAVE_SPEAK_PLAYING, NULL, 0);
+                    break;
+                case SBOT_NOTIFY_EVENT_SPEAK_EMPTY:
+                case SBOT_NOTIFY_EVENT_SPEAK_END:
+                    _on_event(SBOT_EVENT_SLAVE_SPEAK_END, NULL, 0);
+                    break;
+                default:
+                    break;
+            }
+            break;
         case SBOT_SUBCMD_GET_OFFLINE_WAKEUP:
             if (_on_event) _on_event(SBOT_EVENT_KEYWORDS_WAKEUP, NULL, 0);
             break;
@@ -482,6 +511,7 @@ __FREE_AND_SEND_NEW_FRAME:
                 /* get the new frame */
                 if (OS_OK != OS_QueueReceive(&q_frame_tx, (void *)&frame_msg, 0) || NULL == frame_msg.frame) break;
                 /* send the frame */
+                _pending.valid = 1;
                 _pending.subcmd = frame_msg.frame->data[0];
                 if (_pending.subcmd == SBOT_SUBCMD_SET_OFFLINE_CONFIG) _pending.cfgcmd = frame_msg.frame->data[1];
 __SEND_FRAME:
@@ -492,7 +522,6 @@ __SEND_FRAME:
                     break;
                 }
                 if (OS_TimerIsActive(&t_resend)) OS_TimerStop(&t_resend);
-                _pending.valid = 1;
                 _on_output((uint8_t *)frame_msg.frame
                     , SBOT_FRAME_SIZE(sbot_be2le_u16(frame_msg.frame->length)) + sizeof(sbot_chksum_t)
                 );
@@ -814,6 +843,11 @@ int sbot_set_spk_data(const uint8_t *data, uint32_t size)
     OS_Free(req_data);
 
     return ret;
+}
+
+int sbot_set_spk_data_is_working(void)
+{
+    return _pending.valid;
 }
 
 int sbot_set_kws_tmo(uint8_t timeout)

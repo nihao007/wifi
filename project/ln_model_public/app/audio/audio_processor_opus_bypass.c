@@ -10,6 +10,7 @@
 static int aproc_opus_bypass_process(audio_processor_t *self, audio_chunk_t *in, audio_chunk_t *out)
 {
     uint32_t frame_size = 0;
+    int ret = 0;
 
     LN_UNUSED(self);
 
@@ -28,7 +29,8 @@ static int aproc_opus_bypass_process(audio_processor_t *self, audio_chunk_t *in,
         out->data = (const uint8_t *)OS_Malloc(out->size);
         if (NULL == out->data)
         {
-            return -1;
+            ret = -1;
+            goto __EXIT;
         }
         memcpy((uint8_t *)out->data, in->data, out->size);
         out->alloc = 1;
@@ -36,13 +38,17 @@ static int aproc_opus_bypass_process(audio_processor_t *self, audio_chunk_t *in,
         out->format = AUDIO_FORMAT_OPUS;
     }
 
-    return 0;
+__EXIT:
+    if (in->alloc) OS_Free((void *)in->data);
+
+    return ret;
 }
 
 int aproc_opus_bypass_init(aproc_opus_bypass_t *proc)
 {
     LN_ASSERT(proc);
 
+    proc->base.name     = "opus bypass";
     proc->base.setup    = NULL;
     proc->base.teardown = NULL;
     proc->base.process  = aproc_opus_bypass_process;

@@ -22,10 +22,13 @@ typedef struct audio_chunk
     const uint8_t  *data;
     uint32_t        size;
     uint32_t        consumed;
+    uint32_t        samplerate;
     uint32_t        alloc      :  1;
     uint32_t        is_stream  :  1;   /* Frame: 0, Stream: 1 */
+    uint32_t        is_fin     :  1;
     uint32_t        frame_size : 10;
-    uint32_t                   : 20;
+    uint32_t        channels   :  4;
+    uint32_t                   : 15;
 }
 audio_chunk_t;
 

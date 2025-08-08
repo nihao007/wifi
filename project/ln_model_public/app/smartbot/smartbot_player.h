@@ -19,6 +19,7 @@ int sbot_player_load_frame(sbot_audio_frame_t frame, uint32_t wait);
 int sbot_player_push_frame(void);
 int sbot_player_set_volume(uint8_t vol);
 int sbot_player_get_volume(void);
+void sbot_player_set_speaking_status(bool status);
 void sbot_player_on_started(void (*cb)(void));
 void sbot_player_on_stoped(void (*cb)(void));
 

@@ -11,6 +11,7 @@ typedef struct audio_processor audio_processor_t;
 
 struct audio_processor
 {
+    char *name;
     int (*setup)    (audio_processor_t *self);
     int (*process)  (audio_processor_t *self, audio_chunk_t *in, audio_chunk_t *out);
     int (*teardown) (audio_processor_t *self);
@@ -39,13 +40,22 @@ aproc_mp3_decoder_t;
 
 int aproc_mp3_decoder_init(aproc_mp3_decoder_t *proc);
 
-typedef struct audio_proc_mp3_resample
+typedef struct audio_proc_pcm_resample
+{
+    audio_processor_t base;
+    int out_samplerate;
+}
+aproc_pcm_resample_t;
+
+int aproc_pcm_resample_init(aproc_pcm_resample_t *proc);
+
+typedef struct audio_proc_pcm_mixer
 {
     audio_processor_t base;
 }
-aproc_mp3_resample_t;
+aproc_pcm_mixer_t;
 
-int aproc_mp3_resample_init(aproc_mp3_resample_t *proc);
+int aproc_pcm_mixer_init(aproc_pcm_mixer_t *proc);
 
 #ifdef __cplusplus
 }

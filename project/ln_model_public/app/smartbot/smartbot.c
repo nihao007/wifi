@@ -137,6 +137,12 @@ static void smartbot_task_entry(void *arg)
                         sbot_player_push_frame();
                         break;
                     }
+                    case SBOT_EVENT_SLAVE_SPEAK_END:
+                        sbot_player_push_frame();
+                        __attribute__((fallthrough));
+                    case SBOT_EVENT_SLAVE_SPEAK_PLAYING:
+                        sbot_player_set_speaking_status(message.event == SBOT_EVENT_SLAVE_SPEAK_PLAYING);
+                        break;
                     default:
                         break;
                 }
@@ -191,45 +197,14 @@ int smartbot_init(void)
     return 0;
 }
 
-void smartbot_on_output(int (*output)(uint8_t *, uint16_t))
-{
-    sbot_proto_output_register(output);
-}
-
-void smartbot_on_flowctrl_ready(bool (*is_io_ready)(void))
-{
-    sbot_proto_on_flowctrl_ready(is_io_ready);
-}
-
-void smartbot_on_ui_event(sbot_event_t event)
-{
-    sbot_mode_on_event(event);
-}
-
-void smartbot_on_wakeup(void (*cb)(void))
-{
-    on_sbot_wakeup = cb;
-}
-
-void smartbot_on_mode_switch(void (*cb)(void))
-{
-    on_sbot_mode_switch = cb;
-}
-
-void smartbot_on_audio_record_start(void (*cb))
-{
-    on_sbot_on_record_start = cb;
-}
-
-void smartbot_on_audio_record_data(void (*cb)(uint8_t *data, uint16_t size))
-{
-    on_sbot_on_record_data = cb;
-}
-
-void smartbot_on_audio_record_stop(void (*cb))
-{
-    on_sbot_on_record_stop = cb;
-}
+void smartbot_on_output(int (*output)(uint8_t *, uint16_t)) { sbot_proto_output_register(output); }
+void smartbot_on_flowctrl_ready(bool (*is_io_ready)(void)) { sbot_proto_on_flowctrl_ready(is_io_ready); }
+void smartbot_on_ui_event(sbot_event_t event) { sbot_mode_on_event(event); }
+void smartbot_on_wakeup(void (*cb)(void)) { on_sbot_wakeup = cb; }
+void smartbot_on_mode_switch(void (*cb)(void)) { on_sbot_mode_switch = cb; }
+void smartbot_on_audio_record_start(void (*cb)) { on_sbot_on_record_start = cb; }
+void smartbot_on_audio_record_data(void (*cb)(uint8_t *data, uint16_t size)) { on_sbot_on_record_data = cb; }
+void smartbot_on_audio_record_stop(void (*cb)) { on_sbot_on_record_stop = cb; }
 
 int smartbot_audio_play_local(sbot_audio_res_id_t id)
 {
@@ -264,6 +239,11 @@ void smartbot_proto_input(uint8_t *data, uint16_t size)
 void smartbot_restart(void)
 {
     smartbot_send_event(SBOT_EVENT_SLAVE_RESTART, NULL, 0);
+}
+
+void smartbot_set_idle(void)
+{
+    sbot_set_deactivate();
 }
 
 void smartbot_load_mode(void)

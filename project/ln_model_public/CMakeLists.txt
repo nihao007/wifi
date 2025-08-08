@@ -8,7 +8,8 @@ set(PROJ_ALL_SRC
     app/audio/audio_stream.c
     app/audio/audio_pipeline.c
     app/audio/audio_processor_mp3_dec.c
-    app/audio/audio_processor_mp3_resample.c
+    app/audio/audio_processor_pcm_mixer.c
+    app/audio/audio_processor_pcm_resample.c
     app/audio/audio_processor_opus_bypass.c
     app/smartbot/smartbot.c
     app/smartbot/smartbot_audio_res.c

@@ -2,6 +2,7 @@
 #include <reg_gpio.h>
 #include <time.h>
 #include <osal/osal.h>
+#include <utils/runtime/runtime.h>
 #include <debug/ln_assert.h>
 #include "ringbuffer.h"
 #include "ota.h"
@@ -89,6 +90,16 @@ device_ops_t uart_ops =
     .ioctl  = uart_ops_ioctl,
 };
 
+void ota_gx8006_reset(void)
+{
+    gpio_init_t_def gpio_init = {.dir = GPIO_OUTPUT, .pin = CONFIG_RESET_PIN};
+    hal_gpio_init(CONFIG_RESET_PORT, &gpio_init);
+    hal_gpio_pin_reset(CONFIG_RESET_PORT, CONFIG_RESET_PIN);
+    ln_block_delayms(100);
+    hal_gpio_pin_set(CONFIG_RESET_PORT, CONFIG_RESET_PIN);
+    ln_block_delayms(200);
+}
+
 /**
  * @brief Boot io init
  * 
@@ -113,13 +124,7 @@ int ota_gx8006_env_setup(void)
 
     hal_gpio_init(CONFIG_BOOT_PORT, &gpio_init);
     hal_gpio_pin_reset(CONFIG_BOOT_PORT, CONFIG_BOOT_PIN);
-
-    gpio_init.pin = CONFIG_RESET_PIN;
-    hal_gpio_init(CONFIG_RESET_PORT, &gpio_init);
-    hal_gpio_pin_reset(CONFIG_RESET_PORT, CONFIG_RESET_PIN);
-    OS_MsDelay(100);
-    hal_gpio_pin_set(CONFIG_RESET_PORT, CONFIG_RESET_PIN);
-    OS_MsDelay(100);
+    ota_gx8006_reset();
     hal_gpio_pin_set(CONFIG_BOOT_PORT, CONFIG_BOOT_PIN);
 
     proto_register_ops(uart_ops);
