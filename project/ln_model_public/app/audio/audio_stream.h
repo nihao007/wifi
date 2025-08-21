@@ -31,7 +31,8 @@ typedef struct audio_info
     uint32_t        is_stream  :  1;
     uint32_t        is_fin     :  1;
     uint32_t        frame_size : 10;
-    uint32_t                   : 20;
+    uint32_t        frame_off  : 10;
+    uint32_t                   : 10;
 }
 audio_info_t;
 

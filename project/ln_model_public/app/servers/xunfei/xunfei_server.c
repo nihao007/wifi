@@ -11,6 +11,10 @@
 #include "cJSON.h"
 #include "servers/server_interface.h"
 
+#define LOG_TAG     "[XF]"
+#define LOG_LEVEL   LOG_LEVEL_INFO
+#include <utils/debug/ulog/ulog.h>
+
 static rws_socket _socket = NULL;
 static OS_Thread_t g_ser_task_thread;
 static OS_Queue_t q_message;
@@ -18,6 +22,7 @@ static OS_Queue_t q_message;
 typedef enum server_event
 {
     SERVER_EVENT_SYS_TIME_UPDATE,
+    SERVER_EVENT_WS_CONNECTING,
     SERVER_EVENT_WS_CONNECTED,
     SERVER_EVENT_WS_DISCONNECTED,
     SERVER_EVENT_AIN_START,
@@ -48,17 +53,21 @@ server_indicator_t;
 
 static void (*_on_connected)(bool connected) = NULL;
 static void (*_on_active)(bool active) = NULL;
-static void (*_on_transmit_done)(bool succ) = NULL;
-static void (*_on_network_error)(const char *message) = NULL;
 static int  (*_on_incoming_audio)(audio_container_t) = NULL;
 
 static int stmid = -1;
-static uint8_t data_dec[10240 + 128];
+static bool is_conn;
+static uint8_t data_dec[1024 + 128];
 
 static void _on_sntp_time_update(void)
 {
     server_message_t msg = { .event = SERVER_EVENT_SYS_TIME_UPDATE, };
     if (OS_OK != OS_QueueSend(&q_message, &msg, 0)) LOG(LOG_LVL_ERROR, "[XF] Queue message full: %d\r\n", __LINE__);
+}
+
+static inline uint16_t _le2be_u16(uint16_t le)
+{
+    return ((le & 0xFF) << 8) | ((le >> 8));
 }
 
 static cJSON* cJSON_GetNestedItem(cJSON *json, const char **keys, int num_keys)
@@ -79,15 +88,91 @@ static cJSON* cJSON_GetNestedItem(cJSON *json, const char **keys, int num_keys)
 #define XF_AUTH_HOST "aiui.xf-yun.com"
 #define XF_AUTH_PATH "/v3/aiint/sos"
 #define XF_AUTH_SCENE "main_box"
-#define XF_AUTH_APP_ID "fe5d1c90"
-#define XF_AUTH_APP_KEY "36962615b0aa66445de88e950ae8200d"
-#define XF_AUTH_APP_SECRET "YTJkMGNhZTE3Y2IyMTcyZjJlMmIyODNj"
+#define XF_AUTH_APP_ID "ba0b4d26"
+#define XF_AUTH_APP_KEY "47cde38909e48fdcad9650c70ff49ae9"
+#define XF_AUTH_APP_SECRET "NmUzM2ZjZDJiNDNiMGNjOGFkMGVhOWIy"
 
 #define XF_JSON_TEMPLATE \
-    "{\"header\":{\"appid\":\"%s\",\"sn\":\"youtestuid\",\"status\":%d,\"stmid\":\"%d\",\"scene\":\"%s\",\"msc.lat\":19.65309164062,\"msc.lng\":109.259056086,\"ver_type\":\"test_demo\",\"os_sys\":\"android\",\"interact_mode\":\"continuous_vad\"},\"parameter\":{\"iat\":{\"iat\":{\"encoding\":\"utf8\",\"compress\":\"raw\",\"format\":\"json\"}},\"nlp\":{\"nlp\":{\"encoding\":\"utf8\",\"compress\":\"raw\",\"format\":\"json\"},\"new_session\":\"global\"},\"tts\":{\"vcn\":\"x5_lingxiaoyue_flow\",\"speed\":50,\"volume\":50,\"pitch\":50,\"tts\":{\"encoding\":\"opus-wb\",\"sample_rate\":16000,\"channels\":1,\"bit_depth\":16,\"frame_size\":0}}},\"payload\":{\"audio\":{\"status\":%d,\"audio\":\"%s\",\"encoding\":\"opus-wb\",\"sample_rate\":16000,\"channels\":1,\"bit_depth\":16,\"frame_size\":42}}}"
+"{\"header\":{"\
+    "\"appid\":\"%s\","\
+    "\"sn\":\"youtestuid\","\
+    "\"status\":%d,"\
+    "\"stmid\":\"%d\","\
+    "\"scene\":\"%s\","\
+    "\"msc.lat\":19.65309164062,"\
+    "\"msc.lng\":109.259056086,"\
+    "\"ver_type\":\"test_demo\","\
+    "\"os_sys\":\"android\","\
+    "\"interact_mode\":\"continuous_vad\""\
+    "},"\
+    "\"parameter\":{"\
+        "\"iat\":{"\
+            "\"iat\":{"\
+                "\"encoding\":\"utf8\","\
+                "\"compress\":\"raw\","\
+                "\"format\":\"json\""\
+            "}"\
+        "},"\
+        "\"nlp\":{"\
+            "\"nlp\":{"\
+                "\"encoding\":\"utf8\","\
+                "\"compress\":\"raw\","\
+                "\"format\":\"json\""\
+            "},"\
+            "\"new_session\":\"global\""\
+        "},"\
+        "\"tts\":{"\
+            "\"vcn\":\"x5_lingxiaoyue_flow\","\
+            "\"speed\":50,"\
+            "\"volume\":50,"\
+            "\"pitch\":50,"\
+            "\"tts\":{"\
+                "\"encoding\":\"opus-wb\","\
+                "\"sample_rate\":16000,"\
+                "\"channels\":1,"\
+                "\"bit_depth\":16,"\
+                "\"frame_size\":0,"\
+                "\"flow_ctrl_start\":4000,"\
+                "\"flow_ctrl_interval\":400,"\
+                "\"flow_ctrl_size\":400,"\
+                "\"flow_ctrl_mode\":\"duration\""\
+            "}"\
+        "}"\
+    "},"\
+    "\"payload\":{"\
+        "\"audio\":{"\
+            "\"status\":%d,"\
+            "\"audio\":\"%s\","\
+            "\"encoding\":\"opus-wb\","\
+            "\"sample_rate\":16000,"\
+            "\"channels\":1,"\
+            "\"bit_depth\":16,"\
+            "\"frame_size\":42"\
+        "}"\
+    "}"\
+"}"
 
 #define XF_JSON_TEMPLATE_SIMPLE \
-    "{\"header\":{\"appid\":\"%s\",\"sn\":\"youtestuid\",\"status\":%d,\"stmid\":\"%d\",\"scene\":\"%s\",\"interact_mode\":\"continuous_vad\"},\"payload\":{\"audio\":{\"audio\":\"%s\",\"status\":%d,\"frame_size\":42,\"encoding\":\"opus-wb\",\"sample_rate\":16000,\"channels\":1,\"bit_depth\":16}}}"
+"{\"header\":{"\
+    "\"appid\":\"%s\","\
+    "\"sn\":\"youtestuid\","\
+    "\"status\":%d,"\
+    "\"stmid\":\"%d\","\
+    "\"scene\":\"%s\","\
+    "\"interact_mode\":\"continuous_vad\""\
+    "},"\
+    "\"payload\":{"\
+        "\"audio\":{"\
+            "\"audio\":\"%s\","\
+            "\"status\":%d,"\
+            "\"frame_size\":42,"\
+            "\"encoding\":\"opus-wb\","\
+            "\"sample_rate\":16000,"\
+            "\"channels\":1,"\
+            "\"bit_depth\":16"\
+        "}"\
+    "}"\
+"}"
 
 static int _send_data(server_indicator_t s_indi, server_indicator_t a_indi, const char *content_b64)
 {
@@ -110,7 +195,7 @@ static int _send_data(server_indicator_t s_indi, server_indicator_t a_indi, cons
         default:
             break;
     }
-    LOG(LOG_LVL_INFO, "[XF] Sending data: %s\r\n", json);
+    // LOG(LOG_LVL_INFO, "[XF] Sending data: %s\r\n", json);
     ret = rws_socket_send_text(_socket, json);
     if (ret < 0) LOG(LOG_LVL_ERROR, "[XF] Failed to send data: %d\r\n", ret);
     OS_Free(json);
@@ -123,11 +208,9 @@ static void _on_ws_disconnected(rws_socket socket)
     rws_error error = rws_socket_get_error(socket);
     if (error)
     {
-        LOG(LOG_LVL_INFO, "[XF] Socket disconnect with code, error: %i, %s\r\n", rws_error_get_code(error),
+        LOG(LOG_LVL_INFO, "[XF] Socket disconnect with error code: %i, %s\r\n", rws_error_get_code(error),
             rws_error_get_description(error));
     }
-    // forget about this socket object, due to next disconnection sequence
-    _socket = NULL;
     server_message_t msg = { .event = SERVER_EVENT_WS_DISCONNECTED, };
     if (OS_OK != OS_QueueSend(&q_message, &msg, 0)) LOG(LOG_LVL_ERROR, "[XF] Queue message full: %d\r\n", __LINE__);
 }
@@ -153,16 +236,25 @@ static void _on_ws_received_node_decode(cJSON *node, int is_audio)
     LN_ASSERT(node);
 
     memset(data_dec, 0, sizeof(data_dec));
-    mbedtls_base64_decode(data_dec, sizeof(data_dec), &olen, (const unsigned char *)(node->valuestring), strlen(node->valuestring));
-    LOG(LOG_LVL_INFO, "[XF] Socket recv bin parsed: %.*s\r\n", olen, data_dec);
+    int ret = mbedtls_base64_decode(data_dec, sizeof(data_dec), &olen, (const unsigned char *)(node->valuestring), strlen(node->valuestring));
+    if (ret < 0)
+    {
+        LOG_E("Mbedtls base64dec failed, ret: %d, olen: %d", ret, olen);
+        return;
+    }
 
     if (is_audio && _on_incoming_audio) {
+        /* 2B-40B */
         audio_container_t container =
         {
-            .data = data_dec,
+            .data = (const char *)data_dec,
             .size = olen,
+            .frame_off = 2,
+            .frame_size = 42,
+            .is_stream = 1,
             .codec = "opus",
         };
+        LOG_HEX("opus", 32, data_dec, olen);
         _on_incoming_audio(container);
     }
     else if (strstr((const char *)data_dec, "Eos")) {
@@ -174,6 +266,7 @@ static void _on_ws_received_node_decode(cJSON *node, int is_audio)
 static void _on_ws_received_bin(rws_socket socket, const void *data, const unsigned int length, bool is_finished)
 {
     LN_UNUSED(socket);
+    LN_UNUSED(length);
     LN_UNUSED(is_finished);
 
     cJSON *json = cJSON_Parse((char *)data);
@@ -201,12 +294,13 @@ static void _on_ws_received_bin(rws_socket socket, const void *data, const unsig
         const char *keys_payload_tts_audio[] = {"payload", "tts", "audio"};
         cJSON *audio = cJSON_GetNestedItem(json, keys_payload_tts_audio, 3);
         if (audio && cJSON_IsString(audio)) {
+            LOG_D("audio: %.*s", strlen(audio->valuestring), (char *)audio->valuestring);
             _on_ws_received_node_decode(audio, 1);
             goto __EXIT;
         }
     }
 
-    LOG(LOG_LVL_INFO, "[XF] Socket recv bin: %.*s\r\n", length, (char *)data);
+    // LOG(LOG_LVL_INFO, "[XF] Socket recv bin: %.*s\r\n", length, (char *)data);
 
 __EXIT:
     cJSON_Delete(json);
@@ -256,11 +350,6 @@ __EXIT:
     return -1;
 }
 
-static inline uint16_t _le2be_u16(uint16_t le)
-{
-    return ((le & 0xFF) << 8) | ((le >> 8));
-}
-
 void server_task_entry(void *params)
 {
     LN_UNUSED(params);
@@ -270,7 +359,7 @@ void server_task_entry(void *params)
     struct __PACKED opus_data
     {
         uint16_t size;
-        uint8_t data[40];
+        uint8_t data[80];
     }
     opus_data = { .size = sizeof(opus_data.data), };
     time_t t;
@@ -296,6 +385,8 @@ void server_task_entry(void *params)
             continue;
         }
 
+        LOG_D("Recv event: %d", msg.event);
+
         switch (msg.event)
         {
             case SERVER_EVENT_SYS_TIME_UPDATE:
@@ -303,10 +394,7 @@ void server_task_entry(void *params)
                 memset(date, 0, sizeof(date));
                 snprintf(date, sizeof(date), "%s GMT",ctime(&t));
                 LOG(LOG_LVL_INFO, "[XF] System date updated to: %s\r\n", date);
-                if (ws_create_socket(date) < 0) {
-                    LOG(LOG_LVL_ERROR, "[XF] Failed to create socket\r\n");
-                    break;
-                }
+                if (_on_connected) _on_connected(true);
                 break;
 
             case SERVER_EVENT_AIN_START:
@@ -333,7 +421,7 @@ void server_task_entry(void *params)
 
             case SERVER_EVENT_AIN_MID:
             {
-                LOG(LOG_LVL_INFO, "[XF] Server event: AIN MID\r\n");
+                // LOG(LOG_LVL_INFO, "[XF] Server event: AIN MID\r\n");
                 memcpy(opus_data.data, msg.data, msg.size);
                 mbedtls_base64_encode(content_b64, sizeof(content_b64), &olen, (const unsigned char *)&opus_data, sizeof(opus_data));
                 _send_data(SERVER_INDICATOR_MIDDLE, SERVER_INDICATOR_MIDDLE, (const char *)content_b64);
@@ -341,18 +429,31 @@ void server_task_entry(void *params)
                 break;
             }
 
+            case SERVER_EVENT_WS_CONNECTING:
+            {
+                if (is_conn) break;
+                is_conn = true;
+                if (ws_create_socket(date) < 0) {
+                    is_conn = false;
+                    LOG(LOG_LVL_ERROR, "[XF] Failed to create socket\r\n");
+                }
+                break;
+            }
+
             case SERVER_EVENT_WS_CONNECTED:
-                if (_on_connected) _on_connected(true);
+                is_conn = false;
+                if (_on_active) _on_active(true);
                 break;
 
             case SERVER_EVENT_WS_DISCONNECTED:
-                if (_on_connected) _on_connected(false);
+                is_conn = false;
+                if (_socket)
+                {
+                    rws_socket_delete(_socket);
+                    _socket = NULL;
+                }
+                if (_on_active) _on_active(false);
                 break;
-
-            case SERVER_EVENT_SEND:
-            {
-                break;
-            }
 
             default:
                 break;
@@ -360,12 +461,14 @@ void server_task_entry(void *params)
     }
 }
 
+static inline bool server_is_connected(void)
+{
+    return (_socket && rws_socket_is_connected(_socket));
+}
+
 int server_init(void)
 {
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_message, 24, sizeof(server_message_t)));
-    // LN_ASSERT(OS_OK == OS_QueueCreate(&q_tx, 16, sizeof(tx_packet_t)));
-    // LN_ASSERT(OS_OK == OS_TimerCreate(&t_network, OS_TIMER_ONCE, server_on_network_timeout_callback, NULL, SERVER_NETWORK_TIMEOUT));
-
     LN_ASSERT(OS_OK == OS_ThreadCreate(&g_ser_task_thread
                         , "XF_Ser"
                         , server_task_entry
@@ -377,15 +480,22 @@ int server_init(void)
     return 0;
 }
 
-
 int server_connect(void)
 {
+    server_message_t msg = { .event = SERVER_EVENT_WS_CONNECTING, };
+    if (is_conn) {
+        LOG_D("Session already creating");
+        return 0;
+    }
+    if (server_is_connected()) return 0;
+    if (OS_OK != OS_QueueSend(&q_message, &msg, 0)) LOG(LOG_LVL_ERROR, "[XF] Queue message full: %d\r\n", __LINE__);
     return 0;
 }
 
 int server_send_start_listening(void)
 {
     server_message_t msg = { .event = SERVER_EVENT_AIN_START, };
+    if (!server_is_connected()) server_connect();
     if (OS_OK != OS_QueueSend(&q_message, &msg, 0)) LOG(LOG_LVL_ERROR, "[XF] Queue message full: %d\r\n", __LINE__);
     return 0;
 }
@@ -393,6 +503,7 @@ int server_send_start_listening(void)
 int server_send_audio(const uint8_t *data, uint16_t len)
 {
     server_message_t msg = { .event = SERVER_EVENT_AIN_MID, .data = (uint8_t *)data, .size = len, };
+    if (!server_is_connected()) server_connect();
     if (OS_OK != OS_QueueSend(&q_message, &msg, 0)) LOG(LOG_LVL_ERROR, "[XF] Queue message full: %d\r\n", __LINE__);
     return 0;
 }
@@ -400,6 +511,7 @@ int server_send_audio(const uint8_t *data, uint16_t len)
 int server_send_stop_listening(void)
 {
     server_message_t msg = { .event = SERVER_EVENT_AIN_STOP, };
+    if (!server_is_connected()) server_connect();
     if (OS_OK != OS_QueueSend(&q_message, &msg, 0)) LOG(LOG_LVL_ERROR, "[XF] Queue message full: %d\r\n", __LINE__);
     return 0;
 }
@@ -407,12 +519,11 @@ int server_send_stop_listening(void)
 int server_send_abort_speaking(const char *reason)
 {
     LN_UNUSED(reason);
+    if (!server_is_connected()) server_connect();
     return 0;
 }
 
 void server_on_connected(void (*cb)(bool connected)) { _on_connected = cb; }
 void server_on_active(void (*cb)(bool active)) { _on_active = cb; }
-void server_on_transmit_done(void (*cb)(bool succ)) { _on_transmit_done = cb; }
-void server_on_error(void (*cb)(const char *message)) { _on_network_error = cb; }
 void server_on_incoming_audio(int (*cb)(audio_container_t)) { _on_incoming_audio = cb; }
 void server_on_volume_changed(void (*cb)(int)) { LN_UNUSED(cb); }

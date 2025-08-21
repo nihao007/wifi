@@ -138,8 +138,8 @@ void cos_plush_toy_app_init(void)
 {
     LOG(LOG_LVL_INFO, "cos_plush_toy_app_init() in\r\n");
 
-    // 预设 20KB 内存
-    co_mem_sandbox_init(20 * 1024);
+    // 预设 20KB 内存，已在pre-init中初始化
+    // co_mem_sandbox_init(20 * 1024);
 
     //初始化 对话 启动锁
     __this->ai_speech_lock = co_mutex_create();

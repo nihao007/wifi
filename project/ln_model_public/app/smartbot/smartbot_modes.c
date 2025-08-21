@@ -1,3 +1,4 @@
+#include <ln_utils.h>
 #include "system_parameter.h"
 #include "smartbot_def.h"
 #include "smartbot_modes.h"
@@ -11,9 +12,12 @@ static on_sbot_mode_event_t on_sbot_mode_event_cb;
 static uint8_t _this_mode_index = 0;
 
 /* -------------------------- vad conversation mode ------------------------- */
+#if defined(CONFIG_SBOT_MODE_VAD_CONV_ENABLE) && CONFIG_SBOT_MODE_VAD_CONV_ENABLE
 
-static void on_vad_conv_ui_event(sbot_event_t event)
+static void on_vad_conv_ui_event(sbot_mode_t *mode_inst, sbot_event_t event)
 {
+    LN_UNUSED(mode_inst);
+
     switch (event)
     {
         case SBOT_EVENT_BTN_DOUBLE_CLICK:
@@ -32,8 +36,9 @@ static void on_vad_conv_selected(sbot_mode_t *mode_inst)
     (void)(mode_inst);
     sbot_set_kws_tmo(30);
     sbot_set_vad_onoff_or_threshold(5);
-    sbot_set_mic_onoff(1);
     sbot_set_awk_onoff(1);
+    sbot_set_deactivate();
+    sbot_set_mic_onoff(1);
 }
 
 static sbot_mode_t sbot_mode_vad_conv =
@@ -42,10 +47,11 @@ static sbot_mode_t sbot_mode_vad_conv =
     .on_ui_event    = on_vad_conv_ui_event,
     .on_selected    = on_vad_conv_selected,
 };
+#endif
 
 /* ----------------------- longpress conversation mode ---------------------- */
 
-static void on_longpress_conv_ui_event(sbot_event_t event)
+static void on_longpress_conv_ui_event(sbot_mode_t *mode_inst, sbot_event_t event)
 {
     switch (event)
     {
@@ -57,13 +63,18 @@ static void on_longpress_conv_ui_event(sbot_event_t event)
 
         case SBOT_EVENT_BTN_LONGPRESS:
         {
+            mode_inst->longpress_conv_pressed = true;
             SBOT_MODE_EVT_CALL(SBOT_EVENT_EXTERNAL_WAKEUP);
             break;
         }
 
         case SBOT_EVENT_BTN_RELEASE:
         {
-            SBOT_MODE_EVT_CALL(SBOT_EVENT_EXTERNAL_SHUTDOWN);
+            if (mode_inst->longpress_conv_pressed)
+            {
+                mode_inst->longpress_conv_pressed = false;
+                SBOT_MODE_EVT_CALL(SBOT_EVENT_EXTERNAL_SHUTDOWN);
+            }
             break;
         }
 
@@ -104,8 +115,10 @@ static sbot_mode_t sbot_mode_longprss_conv =
 
 /* ------------------------- click conversation mode ------------------------ */
 
-static void on_click_conv_ui_event(sbot_event_t event)
+static void on_click_conv_ui_event(sbot_mode_t *mode_inst, sbot_event_t event)
 {
+    LN_UNUSED(mode_inst);
+
     switch (event)
     {
         case SBOT_EVENT_BTN_DOUBLE_CLICK:
@@ -157,8 +170,10 @@ static sbot_mode_t sbot_mode_click_conv =
 
 /* -------------------------- kws conversation mode ------------------------- */
 
-static void on_kws_conv_ui_event(sbot_event_t event)
+static void on_kws_conv_ui_event(sbot_mode_t *mode_inst, sbot_event_t event)
 {
+    LN_UNUSED(mode_inst);
+
     switch (event)
     {
         case SBOT_EVENT_BTN_DOUBLE_CLICK:
@@ -177,9 +192,9 @@ static void on_kws_conv_selected(sbot_mode_t *mode_inst)
     (void)mode_inst;
     sbot_set_kws_tmo(5);
     sbot_set_vad_onoff_or_threshold(5);
-    sbot_set_mic_onoff(1);
     sbot_set_awk_onoff(1);
     sbot_set_deactivate();
+    sbot_set_mic_onoff(1);
 }
 
 static void on_kws_mic_stop(sbot_mode_t *mode_inst)
@@ -198,8 +213,10 @@ static sbot_mode_t sbot_mode_kws_conv =
 
 /* -------------------------- qa conversation mode ------------------------- */
 
-static void on_qa_conv_ui_event(sbot_event_t event)
+static void on_qa_conv_ui_event(sbot_mode_t *mode_inst, sbot_event_t event)
 {
+    LN_UNUSED(mode_inst);
+
     switch (event)
     {
         case SBOT_EVENT_BTN_DOUBLE_CLICK:
@@ -218,8 +235,9 @@ static void on_qa_conv_selected(sbot_mode_t *mode_inst)
     (void)(mode_inst);
     sbot_set_kws_tmo(30);
     sbot_set_vad_onoff_or_threshold(5);
-    sbot_set_mic_onoff(1);
     sbot_set_awk_onoff(1);
+    sbot_set_deactivate();
+    sbot_set_mic_onoff(1);
 }
 
 static void on_qa_conv_mic_stop(sbot_mode_t *mode_inst)
@@ -263,17 +281,25 @@ static sbot_mode_t sbot_mode_qa_conv =
     .on_spk_abort   = on_qa_conv_spk_abort,
 };
 
-sbot_mode_t *sbot_modes[] = 
+static sbot_mode_t *sbot_modes[] = 
 {
+#if defined(CONFIG_SBOT_MODE_VAD_CONV_ENABLE) && CONFIG_SBOT_MODE_VAD_CONV_ENABLE
     &sbot_mode_vad_conv,
-    &sbot_mode_longprss_conv,
-    &sbot_mode_click_conv,
-    &sbot_mode_kws_conv,
+#endif
     &sbot_mode_qa_conv,
+    &sbot_mode_kws_conv,
+    &sbot_mode_click_conv,
+    &sbot_mode_longprss_conv,
 };
 
-static sbot_mode_t *_this_mode = &sbot_mode_vad_conv;
+static sbot_mode_t *_this_mode = NULL;
 static const int max_modes = (sizeof(sbot_modes) / sizeof(sbot_modes[0]));
+
+int sbot_mode_init(void)
+{
+    _this_mode = sbot_modes[0];
+    return 0;
+}
 
 void sbot_mode_switch(void)
 {
@@ -294,7 +320,7 @@ sbot_mode_t *sbot_mode_get(void)
 
 void sbot_mode_on_event(sbot_event_t event)
 {
-    if (_this_mode->on_ui_event) _this_mode->on_ui_event(event);
+    if (_this_mode->on_ui_event) _this_mode->on_ui_event(_this_mode, event);
 }
 
 void sbot_mode_load(void)

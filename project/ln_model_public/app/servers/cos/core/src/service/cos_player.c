@@ -1,3 +1,4 @@
+#include "configuration.h"
 #include "coapi_pf_ext.h"
 
 #include "coapi_funchub.h"
@@ -683,21 +684,29 @@ int cos_dev_get_volume(void)
     return 100;
 }
 
+static void (*_on_volume_changed)(int);
+
 void cos_dev_set_volume(int volume)
 {
     xdebug("cos_dev_set_volume:%d", volume);
+    CFG.sbot.volume = volume;
+    if (_on_volume_changed) _on_volume_changed(CFG.sbot.volume);
     return;
 }
 
 void cos_dev_volume_up(void)
 {
     xdebug("cos_dev_volume_up");
+    CFG.sbot.volume = ((CFG.sbot.volume + 10) > 100) ? 100 : (CFG.sbot.volume + 10);
+    if (_on_volume_changed) _on_volume_changed(CFG.sbot.volume);
     return;
 }
 
 void cos_dev_volume_down(void)
 {
     xdebug("cos_dev_volume_down");
+    CFG.sbot.volume = ((CFG.sbot.volume - 10) < 10) ? 10 : (CFG.sbot.volume - 10);
+    if (_on_volume_changed) _on_volume_changed(CFG.sbot.volume);
     return;
 }
 
@@ -711,3 +720,5 @@ void cos_dev_set_media_playing(int status)
 {
     isMdedia = status;
 }
+
+void cos_dev_on_volume_changed(void (*cb)(int)) { _on_volume_changed = cb; }

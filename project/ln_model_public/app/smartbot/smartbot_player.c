@@ -86,8 +86,9 @@ static int sbot_player_push_frame_local(void)
             LOG_D("Current is speaking, quit");
             return -1;
         }
-        sbot_set_spk_format(local_player.format);
         comm.format = local_player.format;
+        if (comm.playing) sbot_player_stop();
+        sbot_set_spk_format(local_player.format);
     }
     if (!comm.playing) sbot_player_start();
     if (local_player.curr + local_player.framesize <= local_player.end)
@@ -124,8 +125,8 @@ static int sbot_player_push_frame_net(void)
             return -1;
         }
         comm.format = frame.format;
+        if (comm.playing) sbot_player_stop();
         sbot_set_spk_format(comm.format);
-        sbot_player_stop();
     }
 
     status = OS_QueueReceive(&q_audio_frame, (void *)&frame, 0);
@@ -146,7 +147,7 @@ static int sbot_player_push_frame_net(void)
 static void sbot_player_idle_timer_cb(void *arg)
 {
     (void)(arg);
-    sbot_player_stop();
+    if (comm.playing) sbot_player_stop();
     if (comm._on_event) comm._on_event(SBOT_EVENT_AUDIO_OUTPUT_FIN, NULL, 0);
 }
 
@@ -181,6 +182,13 @@ int sbot_player_load_res(sbot_audio_res_t *res)
     local_player.curr = (uint8_t *)res->base;
     local_player.framesize = res->framesize;
     local_player.format = res->format;
+    return 0;
+}
+
+int sbot_player_clear_frames(void)
+{
+    sbot_audio_frame_t frame;
+    while (OS_OK == OS_QueueReceive(&q_audio_frame, (void *)&frame, 0));
     return 0;
 }
 

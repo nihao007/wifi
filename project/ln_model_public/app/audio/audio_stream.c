@@ -76,7 +76,7 @@ int audio_stream_append_data(audio_info_t info, const uint8_t *data, uint32_t si
     OS_MutexUnlock(&lock);
     if (wr_size < 0)
     {
-        LOG_E("Push audio stream failed, %d", wr_size);
+        LOG_E("Push audio stream failed, %d data{%p}, size{%ld}, lb{%p}", wr_size, data, size, &lb);
         return -1;
     }
 

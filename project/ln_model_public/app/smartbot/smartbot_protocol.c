@@ -472,6 +472,7 @@ static void sbot_proto_task_entry(void *arg)
         {
             continue;
         }
+        LOG_D("q_msg{%d} event{%d} q_frame{%d}", OS_QueueMessagesWaiting(&q_message), message.event, OS_QueueMessagesWaiting(&q_frame_tx));
 
         switch (message.event)
         {
@@ -515,7 +516,7 @@ __FREE_AND_SEND_NEW_FRAME:
                 _pending.subcmd = frame_msg.frame->data[0];
                 if (_pending.subcmd == SBOT_SUBCMD_SET_OFFLINE_CONFIG) _pending.cfgcmd = frame_msg.frame->data[1];
 __SEND_FRAME:
-                if (!_on_output) break;
+                if (!_on_output) goto __FREE_AND_SEND_NEW_FRAME;
                 /* if flowctrl is not ready, start the timer and quit */
                 if ((frame_msg.flowctrl == SBOT_FLOWCTRL_TYPE_IO) && _is_io_fc_ready && !_is_io_fc_ready()) {
                     OS_TimerStart(&t_resend);
@@ -809,7 +810,7 @@ int sbot_set_spk_startstop(bool start)
         .pkt_cnt    = 0xFFFFFFFF,
     };
     if (start) _packet = 0;
-#ifdef CONFIG_SMARTBOT_FLOWCTRL_USING_IO
+#if defined(CONFIG_SMARTBOT_FLOWCTRL_USING_IO) && CONFIG_SMARTBOT_FLOWCTRL_USING_IO
     return sbot_proto_send((uint8_t *)&req_data, sizeof(req_data), SBOT_FRAME_FLAG_FC_IO);
 #else
     return sbot_proto_send((uint8_t *)&req_data, sizeof(req_data));
@@ -834,7 +835,7 @@ int sbot_set_spk_data(const uint8_t *data, uint32_t size)
         memcpy((void *)req_data->data, (const void *)data, size);
     }
 
-#ifdef CONFIG_SMARTBOT_FLOWCTRL_USING_IO
+#if defined(CONFIG_SMARTBOT_FLOWCTRL_USING_IO) && CONFIG_SMARTBOT_FLOWCTRL_USING_IO
     int ret = sbot_proto_send((uint8_t *)req_data, frame_size, SBOT_FRAME_FLAG_FC_IO);
 #else
     int ret = sbot_proto_send((uint8_t *)req_data, frame_size);

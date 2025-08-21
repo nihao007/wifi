@@ -38,7 +38,7 @@
 
 #define RWS_MAX_SEND_APPEND_SIZE (1024 * 8)
 
-#define WEBSOCKET_DEBUG 1
+#define WEBSOCKET_DEBUG 0
 
 #define CHECK_RET_WITH_RET(buffer, rws_false) \
         if(buffer == NULL) { return rws_false; }

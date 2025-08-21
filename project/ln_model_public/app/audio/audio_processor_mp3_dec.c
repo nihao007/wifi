@@ -63,6 +63,7 @@ static int aproc_mp3_dec_process(audio_processor_t *self, audio_chunk_t *in, aud
                 LOG_E("MP3 decoder: error %d", err);
                 break;
         }
+        ret = -1;
     } else {
         MP3GetLastFrameInfo(hMP3Decoder, &mp3FrameInfo);
 
@@ -105,7 +106,9 @@ static int aproc_mp3_dec_process(audio_processor_t *self, audio_chunk_t *in, aud
         out->format = AUDIO_FORMAT_PCM;
     }
 __EXIT:
-    out->consumed = (data_ptr - data);
+    /* if stream is finish and decode failed, drop the remain data */
+    if (in->is_fin && ret < 0)  out->consumed = in->size;
+    else                        out->consumed = (data_ptr - data);
 
     return ret;
 }

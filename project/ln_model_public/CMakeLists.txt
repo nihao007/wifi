@@ -11,6 +11,7 @@ set(PROJ_ALL_SRC
     app/audio/audio_processor_pcm_mixer.c
     app/audio/audio_processor_pcm_resample.c
     app/audio/audio_processor_opus_bypass.c
+    app/servers/server_comm.c
     app/smartbot/smartbot.c
     app/smartbot/smartbot_audio_res.c
     app/smartbot/smartbot_modes.c

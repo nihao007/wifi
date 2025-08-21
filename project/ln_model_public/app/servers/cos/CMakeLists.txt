@@ -4,7 +4,7 @@ file(GLOB_RECURSE SERVER_SRC *.c)
 add_library(${server_static_target} STATIC ${SERVER_SRC})
 
 target_link_libraries(${server_static_target} PUBLIC
-    coapi_lite_rel
+    coapi_lite
     lwip
     -lm
 )

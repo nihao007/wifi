@@ -25,6 +25,18 @@ extern "C" {
 /** @} */
 
 /**
+ * @addtogroup server
+ * @{
+ */
+#if defined(CONFIG_SERVER_IMPL_COS)
+    #define COS_BLE_NET_CFG_EN
+    #define CONFIG_SBOT_MODE_VAD_CONV_ENABLE    (0)
+#else
+    #define CONFIG_SBOT_MODE_VAD_CONV_ENABLE    (1)
+#endif
+/** @} */
+
+/**
  * @addtogroup audio
  * @{
  */

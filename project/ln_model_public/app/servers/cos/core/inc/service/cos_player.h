@@ -209,6 +209,7 @@ void cos_dev_volume_up(void);
  */
 void cos_dev_volume_down(void);
 
+void cos_dev_on_volume_changed(void (*cb)(int));
 
 /**
  * @brief 当前播放的音乐类型　

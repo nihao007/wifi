@@ -26,9 +26,10 @@ typedef struct audio_chunk
     uint32_t        alloc      :  1;
     uint32_t        is_stream  :  1;   /* Frame: 0, Stream: 1 */
     uint32_t        is_fin     :  1;
+    uint32_t        frame_off  : 10;
     uint32_t        frame_size : 10;
     uint32_t        channels   :  4;
-    uint32_t                   : 15;
+    uint32_t                   :  5;
 }
 audio_chunk_t;
 

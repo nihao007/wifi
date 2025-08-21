@@ -15,12 +15,14 @@ typedef struct audio_container
     uint16_t size;
     uint32_t is_stream  :  1;   /* Frame: 0, Stream: 1 */
     uint32_t is_fin     :  1;
+    uint32_t frame_off  : 10;
     uint32_t frame_size : 10;
-    uint32_t            : 20;
+    uint32_t            : 10;
     char codec[10];
 }
 audio_container_t;
 
+int server_preinit(void);
 int server_init(void);
 
 int server_connect(void);
@@ -34,6 +36,7 @@ void server_on_active(void (*cb)(bool active));
 void server_on_transmit_done(void (*cb)(bool succ));
 void server_on_error(void (*cb)(const char *message));
 void server_on_incoming_audio(int (*cb)(audio_container_t));
+void server_on_incoming_abort(int (*cb)(void));
 void server_on_volume_changed(void (*cb)(int));
 
 #if defined(CONFIG_SERVER_IMPL_XIAOZHI)

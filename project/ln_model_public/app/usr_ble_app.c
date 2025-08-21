@@ -22,7 +22,7 @@
 #include "ln_ble_event_manager.h"
 #include "ln_ble_smp.h"
 #include "usr_ble_app.h"
-#include "ln_ble_app_default_cfg.h"
+#include "common.h"
 #include "network_manager.h"
 #include "cJSON.h"
 
@@ -64,12 +64,57 @@ static OS_Queue_t ble_usr_queue;
 // static OS_Timer_t ble_usr_timer;
 uint8_t g_ble_connected = 0;
 
-#define DATA_TRANS_1ST_SVR_UUID     {0x85,0x41,0xDC,0x24,0x0E,0xE5,0xA9,0xE0,0x93,0xF3,0xA3,0xB5,0x01,0x00,0x40,0x6E}
-#define DATA_TRANS_1ST_RX_UUID      {0xff,0xcc,0xdb,0xe2,0x2a,0x2a,0x32,0xa3,0xe9,0x11,0x67,0xcd,0x4a,0x4a,0xbe,0x28} //28be4a4a-cd67-11e9-a32f-2a2ae2dbcce4
-#define DATA_TRANS_1ST_TX_UUID      {0xee,0xcc,0xdb,0xe2,0x2a,0x2a,0x23,0xa3,0xe9,0x11,0x67,0xcd,0xb6,0x4c,0xbe,0x28}//28be4cb6-cd67-11e9-a32f-2a2ae2dbcce4
+#ifdef COS_BLE_NET_CFG_EN
+    #define DATA_TRANS_1ST_SVR_UUID     {0xFB,0x34,0x9B,0x5F,0x80,0x00,0x00,0x80,0x00,0x10,0x00,0x00,0x00,0xAE,0x00,0x00}
+    #define DATA_TRANS_1ST_RX_UUID      {0xFB,0x34,0x9B,0x5F,0x80,0x00,0x00,0x80,0x00,0x10,0x00,0x00,0x01,0xAE,0x00,0x00}
+    #define DATA_TRANS_1ST_TX_UUID      {0xFB,0x34,0x9B,0x5F,0x80,0x00,0x00,0x80,0x00,0x10,0x00,0x00,0x02,0xAE,0x00,0x00}
+#else
+    #define DATA_TRANS_1ST_SVR_UUID     {0x85,0x41,0xDC,0x24,0x0E,0xE5,0xA9,0xE0,0x93,0xF3,0xA3,0xB5,0x01,0x00,0x40,0x6E}
+    #define DATA_TRANS_1ST_RX_UUID      {0xff,0xcc,0xdb,0xe2,0x2a,0x2a,0x32,0xa3,0xe9,0x11,0x67,0xcd,0x4a,0x4a,0xbe,0x28} //28be4a4a-cd67-11e9-a32f-2a2ae2dbcce4
+    #define DATA_TRANS_1ST_TX_UUID      {0xee,0xcc,0xdb,0xe2,0x2a,0x2a,0x23,0xa3,0xe9,0x11,0x67,0xcd,0xb6,0x4c,0xbe,0x28} //28be4cb6-cd67-11e9-a32f-2a2ae2dbcce4
+#endif
 
 #if (BLE_DATA_TRANS_SERVER)
+
 static const ln_attm_desc_t data_trans_1st_atts_db[] = {
+#ifdef COS_BLE_NET_CFG_EN
+    [DATA_TRANS_DECL_SVC] = {
+        .uuid       = {0x00, 0x28},
+        .perm       = PERM_MASK_RD,
+        .ext_perm   = (0 << PERM_POS_UUID_LEN),
+        .max_size   = 0,
+    },
+    [DATA_TRANS_DECL_CHAR_RX] = {
+        .uuid       = {0x03, 0x28},
+        .perm       = PERM_MASK_RD,
+        .ext_perm   = 0,
+        .max_size   = 0,
+    },
+    [DATA_TRANS_DECL_CHAR_RX_VAL] = {
+        .uuid       = DATA_TRANS_1ST_RX_UUID,
+        .perm       = PERM_MASK_WRITE_COMMAND | PERM_MASK_WRITE_REQ | PERM_MASK_RD,
+        .ext_perm   = (2 << PERM_POS_UUID_LEN) | (1 << PERM_POS_RI),
+        .max_size   = CHAR_VAL_MAX_LEN,
+    },
+    [DATA_TRANS_DECL_CHAR_TX] = {
+        .uuid       = {0x03, 0x28},
+        .perm       = PERM_MASK_RD,
+        .ext_perm   = 0,
+        .max_size   = 0,
+    },
+    [DATA_TRANS_DECL_CHAR_TX_VAL] = {
+        .uuid       = DATA_TRANS_1ST_TX_UUID,
+        .perm       = PERM_MASK_NTF | PERM_MASK_RD,
+        .ext_perm   = (2 << PERM_POS_UUID_LEN) | (1 << PERM_POS_RI),
+        .max_size   = CHAR_VAL_MAX_LEN,
+    },
+    [DATA_TRANS_DECL_CHAR_TX_CCC] = {
+        .uuid       = {0x02, 0x29},
+        .perm       = PERM_MASK_WRITE_REQ | PERM_MASK_RD,
+        .ext_perm   = 0,
+        .max_size   = 0,
+    },
+#else
     [DATA_TRANS_DECL_SVC] = {
         .uuid = {0x00, 0x28},
         .perm = PERM_MASK_RD,
@@ -106,7 +151,9 @@ static const ln_attm_desc_t data_trans_1st_atts_db[] = {
         .ext_perm    = 0,
         .max_size    = 0,
     },
+#endif
 };
+
 
 struct user_svc_desc g_user_svc_desc_tab[DATA_TRANS_SVR_MAX] = {
     {
@@ -150,7 +197,13 @@ static void app_set_adv_data(void)
 
     //set ble adv name
     char ble_name[BLE_DEV_NAME_MAX_LEN];
+
+#ifdef COS_BLE_NET_CFG_EN
+    snprintf(ble_name, BLE_DEV_NAME_MAX_LEN, "COS-%X%X", g_ble_addr.addr[1], g_ble_addr.addr[0]);
+#else
     snprintf(ble_name, BLE_DEV_NAME_MAX_LEN, "XiaoZhi-%X%X", g_ble_addr.addr[1], g_ble_addr.addr[0]);
+#endif
+
     uint16_t name_len = strlen(ble_name);
 
     if(name_len)
@@ -349,6 +402,10 @@ static void ln_ble_app_init(void)
 
 void ble_trans_svr_notify_send(char *data, uint16_t data_len)
 {
+#ifdef COS_BLE_NET_CFG_EN
+    LN_UNUSED(data);
+    LN_UNUSED(data_len);
+#else
     ln_trans_svr_send_t send_info;
     uint8_t send_len = 0;
 
@@ -376,7 +433,27 @@ void ble_trans_svr_notify_send(char *data, uint16_t data_len)
     //     data_str_len -= send_len;
     //     data_str     += send_len;
     // } while(data_str_len > 0);
+#endif
 }
+
+#ifdef COS_BLE_NET_CFG_EN
+void cos_ble_trans_svr_notify_send(char *data, uint16_t data_len)
+{
+    ln_trans_svr_send_t send_info;
+    uint8_t send_len = 0;
+
+    send_len = (data_len >= 128) ? 128 : data_len;
+    send_info.conn_idx = 0;
+    send_info.hdl  = ble_get_notify_handle(0);
+    send_info.len  = send_len;
+    send_info.data = (uint8_t *)data;
+    ln_ble_trans_svr_ntf(&send_info);
+    LOG(LOG_LVL_INFO, "notify send:%d\r\n", send_len);
+    OS_MsDelay(3);
+
+    return;
+}
+#endif
 
 void ble_app_task_entry(void *params)
 {
@@ -392,6 +469,14 @@ void ble_app_task_entry(void *params)
     ln_kv_ble_app_init();
     usr_queue_creat();
     ln_ble_app_init();
+
+#ifdef COS_BLE_NET_CFG_EN
+    LN_UNUSED(len);
+    LN_UNUSED(recv_index);
+    LN_UNUSED(recv_data);
+    extern void cos_network_config_start_shell(void);
+    cos_network_config_start_shell();
+#endif
 
     while(1)
     {
@@ -418,6 +503,13 @@ void ble_app_task_entry(void *params)
                     break;
 
                 case BLE_MSG_GATT_WRITE_DATA:
+                #ifdef COS_BLE_NET_CFG_EN
+                {
+                    // feed to cos interface
+                    extern void cos_put_blue_data(char *data, int size);
+                    cos_put_blue_data((char*)usr_msg.msg, usr_msg.len);
+                }
+                #else
                     len = usr_msg.len > BLE_RECV_LEN ? BLE_RECV_LEN : usr_msg.len;
                     if ((recv_index + len) > BLE_RECV_LEN) {
                         recv_index = 0;
@@ -431,6 +523,7 @@ void ble_app_task_entry(void *params)
                         recv_data[0] = '\0';
                         recv_index = 0;
                     }
+                #endif
                     break;
 
                 default:
@@ -439,6 +532,15 @@ void ble_app_task_entry(void *params)
             blib_free(usr_msg.msg);
         }
     }
+}
+
+/**
+ * 
+ */
+void cos_netconfig_info_parser_shell(char *data, uint16_t data_len)
+{
+    netconfig_info_parser(data, data_len);
+    return;
 }
 
 void ble_app_task_creat(void) {

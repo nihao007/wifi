@@ -114,50 +114,6 @@ static void cos_dev_volume_unmute_ctrl(char *appkey __attribute__((unused)),
     return;
 }
 
-static void cos_dev_ota_start_ctrl(char *appkey __attribute__((unused)),
-                                   char *devid __attribute__((unused)),
-                                   int dpid __attribute__((unused)),
-                                   char *data __attribute__((unused)),
-                                   int len __attribute__((unused)),
-                                   int opt __attribute__((unused)))
-{
-    cos_dev_ota_start();
-    return;
-}
-
-static void cos_dev_ota_cancle_ctrl(char *appkey __attribute__((unused)),
-                                    char *devid __attribute__((unused)),
-                                    int dpid __attribute__((unused)),
-                                    char *data __attribute__((unused)),
-                                    int len __attribute__((unused)),
-                                    int opt __attribute__((unused)))
-{
-    cos_dev_ota_cancle();
-    return;
-}
-
-static void cos_dev_childlock_ctrl(char *appkey __attribute__((unused)),
-                                   char *devid __attribute__((unused)),
-                                   int dpid __attribute__((unused)),
-                                   char *data __attribute__((unused)),
-                                   int len __attribute__((unused)),
-                                   int opt __attribute__((unused)))
-{
-    int state = 0;
-
-    xdebug("cos_dev_childlock_ctrl()");
-    state = dp_bytes_to_int((const unsigned char *)data);
-    if (state == CHILDLOCK_OPEN) {
-        cos_dev_childlock_open();
-    } else if (state == CHILDLOCK_CLOSE) {
-        cos_dev_childlock_close();
-    } else {
-        /* 云端给设备端设置状态 */
-        coapi_devsta_int(NULL, NULL, DEV_CHILDLOCK, 0, cos_dev_childlock_status());
-    }
-    return;
-}
-
 static void cos_dev_on_ctrl(char *appkey __attribute__((unused)),
                             char *devid __attribute__((unused)),
                             int dpid __attribute__((unused)),
@@ -221,12 +177,6 @@ static devctrl_dps_t handles[] = {
     {DEV_VOLUME_MAX, DEV_TYPE_INT, cos_dev_volume_max_ctrl, NULL, NULL},
     {DEV_VOLUME_MIN, DEV_TYPE_INT, cos_dev_volume_min_ctrl, NULL, NULL},
     {DEV_VOLUME_UNMUTE, DEV_TYPE_INT, cos_dev_volume_unmute_ctrl, NULL, NULL},
-
-    {DEV_OTA_START, DEV_TYPE_INT, cos_dev_ota_start_ctrl, NULL, NULL},
-    {DEV_OTA_CANCEL, DEV_TYPE_INT, cos_dev_ota_cancle_ctrl, NULL, NULL},
-
-    {DEV_CHILDLOCK, DEV_TYPE_INT, cos_dev_childlock_ctrl, NULL, NULL},
-
     {DEV_ON, DEV_TYPE_INT, cos_dev_on_ctrl, NULL, NULL},
     {DEV_OFF, DEV_TYPE_INT, cos_dev_off_ctrl, NULL, NULL},
     {DEV_REBOOT, DEV_TYPE_INT, cos_dev_reboot_ctrl, NULL, NULL},

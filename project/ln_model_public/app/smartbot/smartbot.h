@@ -31,6 +31,8 @@ void smartbot_proto_input(uint8_t *data, uint16_t size);
 
 int smartbot_audio_play_local(sbot_audio_res_id_t id);
 
+int smartbot_audio_clear_stream(void);
+
 int smartbot_audio_play_stream(sbot_audio_frame_t frame);
 
 int smartbot_audio_set_volume(uint8_t vol);

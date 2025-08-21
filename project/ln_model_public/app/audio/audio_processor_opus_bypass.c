@@ -14,9 +14,11 @@ static int aproc_opus_bypass_process(audio_processor_t *self, audio_chunk_t *in,
 
     LN_UNUSED(self);
 
-    if (in->is_stream && in->size >= in->frame_size)
+    if (in->is_stream)
     {
-        frame_size = in->frame_size;
+        if (in->size >= in->frame_size) frame_size = in->frame_size;
+        /* drop the remain data if stream stopped but not enough. */
+        else if (in->is_fin)            out->consumed = in->size;
     }
     else if (!in->is_stream)
     {
@@ -25,16 +27,16 @@ static int aproc_opus_bypass_process(audio_processor_t *self, audio_chunk_t *in,
 
     if (frame_size)
     {
-        out->size = frame_size;
+        out->size = frame_size - in->frame_off;
         out->data = (const uint8_t *)OS_Malloc(out->size);
         if (NULL == out->data)
         {
             ret = -1;
             goto __EXIT;
         }
-        memcpy((uint8_t *)out->data, in->data, out->size);
+        memcpy((uint8_t *)out->data, in->data + in->frame_off, out->size);
         out->alloc = 1;
-        out->consumed = out->size;
+        out->consumed = frame_size;
         out->format = AUDIO_FORMAT_OPUS;
     }
 

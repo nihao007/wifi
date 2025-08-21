@@ -20,10 +20,11 @@ struct smartbot_mode
 {
     /* config */
     bool qa_conv_deactivated;
+    bool longpress_conv_pressed;
     sbot_audio_res_id_t res;
 
     /* function */
-    void (*on_ui_event)(sbot_event_t);
+    void (*on_ui_event)(sbot_mode_t *, sbot_event_t);
     void (*on_selected)(sbot_mode_t *);
     void (*on_conv_start)(sbot_mode_t *);
     void (*on_conv_stop)(sbot_mode_t *);
@@ -34,7 +35,7 @@ struct smartbot_mode
     void (*on_spk_abort)(sbot_mode_t *);
 };
 
-extern sbot_mode_t *sbot_modes[];
+int sbot_mode_init(void);
 
 void sbot_mode_switch(void);
 

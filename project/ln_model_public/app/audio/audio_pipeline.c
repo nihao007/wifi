@@ -1,4 +1,6 @@
 #include <osal/osal.h>
+#include <FreeRTOS.h>
+#include <event_groups.h>
 #include <ln_utils.h>
 #include <utils/debug/ln_assert.h>
 #include <audio/audio_stream.h>
@@ -9,10 +11,18 @@
 #define LOG_LEVEL   LOG_LEVEL_INFO
 #include <utils/debug/ulog/ulog.h>
 
+typedef enum audio_pipeline_events
+{
+    APIPE_EVT_DATA_IN   = 0x1 <<  0U,
+    APIPE_EVT_ABORT     = 0x1 <<  1U,
+}
+audio_pipeline_evt_t;
+
+static void (*_on_audio_clear)(void);
 static void (*_on_audio_sink)(audio_chunk_t);
 
 static OS_Thread_t t_pipeline;
-static OS_Semaphore_t sem_source;
+static EventGroupHandle_t event_pipeline;
 static aproc_opus_bypass_t aproc_opus_bypass;
 static aproc_mp3_decoder_t aproc_mp3_dec;
 static aproc_pcm_resample_t aproc_pcm_resample;
@@ -52,8 +62,8 @@ static audio_chunk_t audio_pipeline_run(audio_processor_t *proc, audio_chunk_t s
             int ret = proc->process(proc, &input, &intermediate);
             if (ret < 0) break;
         }
-        LOG_D("Pipeline Processor {%s} produced: format{%d} size{%ld} alloc{%d}"
-                    ,proc->name , intermediate.format, intermediate.size, intermediate.alloc);
+        LOG_D("Pipeline Processor {%s} produced: format{%d} size{%ld} in-off{%d} alloc{%d}"
+                    ,proc->name , intermediate.format, intermediate.size, input.frame_off, intermediate.alloc);
         if (proc->teardown) proc->teardown(proc);
         input = intermediate;
         proc = proc->next;
@@ -65,28 +75,37 @@ static audio_chunk_t audio_pipeline_run(audio_processor_t *proc, audio_chunk_t s
 static void audio_pipeline_task_entry(void *params)
 {
     LN_UNUSED(params);
-    int ret = OS_OK;
     uint32_t size;
     uint8_t *data;
     audio_info_t info;
     audio_chunk_t source, sink;
     audio_processor_t *pipeline;
+    uint32_t events = 0;
 
     while (1)
     {
-        ret = OS_SemaphoreWait(&sem_source, OS_WAIT_FOREVER);
-        if (ret != OS_OK)
-        {
-            continue;
-        }
+        events = xEventGroupWaitBits(event_pipeline
+                        , APIPE_EVT_ABORT | APIPE_EVT_DATA_IN
+                        , pdFALSE
+                        , pdFALSE
+                        , portMAX_DELAY
+        );
 
-        while (1)
+        if (events & APIPE_EVT_ABORT)
+        {
+            xEventGroupClearBits(event_pipeline, APIPE_EVT_ABORT);
+            audio_stream_clear();
+            if (_on_audio_clear) _on_audio_clear();
+            LOG_I("Do audio pipeline clear");
+        }
+        else if (events & APIPE_EVT_DATA_IN)
         {
             data = audio_stream_peek(0, &info, &size);
             LOG_D("Audio peek: data{%p} size{%ld} space{%ld} stack{%ld}", data, size, audio_stream_space_len(), OS_ThreadGetStackMinFreeSize(&t_pipeline));
-            if (NULL == data)
+            if (NULL == data || 0 == size)
             {
-                break;
+                xEventGroupClearBits(event_pipeline, APIPE_EVT_DATA_IN);
+                continue;
             }
 
             pipeline = audio_pipeline_get(info.format);
@@ -102,6 +121,7 @@ static void audio_pipeline_task_entry(void *params)
                 .format = info.format,
                 .is_stream = info.is_stream,
                 .frame_size = info.frame_size,
+                .frame_off = info.frame_off,
                 .data = data,
                 .size = size,
                 .is_fin = info.is_fin,
@@ -121,7 +141,8 @@ static void audio_pipeline_task_entry(void *params)
             }
             else
             {
-                break;
+                LOG_D("Sink NULL, break");
+                continue;
             }
         }
     }
@@ -140,7 +161,7 @@ int audio_pipeline_init(void)
     /* initialize pipeline for opus */
     aproc_opus_bypass_init(&aproc_opus_bypass);
 
-    LN_ASSERT(OS_OK == OS_SemaphoreCreate(&sem_source, 0, 5));
+    LN_ASSERT(NULL != (event_pipeline = xEventGroupCreate()));
 
     LN_ASSERT(OS_OK == OS_ThreadCreate(&t_pipeline
                             , "audpipe"
@@ -155,35 +176,31 @@ int audio_pipeline_init(void)
 
 int audio_pipeline_process(audio_chunk_t audio)
 {
-    int ret = 0;
+    int ret = -1;
 
-    LN_ASSERT(OS_SemaphoreIsValid(&sem_source));
-
-    uint32_t tmo_tick = OS_GetTicks() + OS_MSecsToTicks(5000);
-    /* blocking */
-    LOG_D("Audio stream write wait{%ld/%ld} format{%d}", audio.size, audio_stream_space_len(), audio.format);
-    while (OS_GetTicks() < tmo_tick)
+    if (audio.size <= audio_stream_space_len())
     {
-        if (audio.size <= audio_stream_space_len())
+        audio_info_t info =
         {
-            audio_info_t info =
-            {
-                .format = audio.format,
-                .frame_size = audio.frame_size,
-                .is_stream = audio.is_stream,
-                .is_fin = audio.is_fin,
-            };
-            LOG_D("Audio stream write{%ld/%ld} format{%d}", audio.size, audio_stream_space_len(), audio.format);
-            if (audio.is_stream) ret = audio_stream_extend_data(info, audio.data, audio.size);
-            else                 ret = audio_stream_append_data(info, audio.data, audio.size);
-            OS_SemaphoreRelease(&sem_source);
-            return ret;
-        }
-        OS_MsDelay(10);
+            .format = audio.format,
+            .frame_size = audio.frame_size,
+            .frame_off = audio.frame_off,
+            .is_stream = audio.is_stream,
+            .is_fin = audio.is_fin,
+        };
+        LOG_D("Audio stream write{%ld/%ld} offset{%d} format{%d}", audio.size, audio_stream_space_len(), audio.frame_off, audio.format);
+        if (audio.is_stream) ret = audio_stream_extend_data(info, audio.data, audio.size);
+        else                 ret = audio_stream_append_data(info, audio.data, audio.size);
     }
-    /* timeout, return failure */
-    LOG_E("Audio stream write timeout");
-    return -1;
+    xEventGroupSetBits(event_pipeline, APIPE_EVT_DATA_IN);
+    /* no space, return failure */
+    return ret;
 }
 
+void audio_pipeline_clear(void)
+{
+    xEventGroupSetBits(event_pipeline, APIPE_EVT_ABORT);
+}
+
+void audio_pipeline_on_audio_clear(void (*cb)(void)) { _on_audio_clear = cb; }
 void audio_pipeline_on_audio_sink(void (*cb)(audio_chunk_t)) { _on_audio_sink = cb; }

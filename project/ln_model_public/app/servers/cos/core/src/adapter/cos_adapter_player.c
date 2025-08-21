@@ -9,7 +9,7 @@
 #include "cos_cfg_autoconfig.h"
 
 #define LOG_TAG     "[COSPLAYER]"
-#define LOG_LEVEL   LOG_LEVEL_DEBUG
+#define LOG_LEVEL   LOG_LEVEL_INFO
 #include <utils/debug/ulog/ulog.h>
 
 static OS_Thread_t tid_download;
@@ -64,9 +64,39 @@ static const char *url_format_get(const char *url)
     return "nsup";
 }
 
+static int on_incoming_audio_try_post(audio_container_t container)
+{
+    int ret = 0;
+
+    uint32_t tmo_tick = OS_GetTicks() + OS_MSecsToTicks(5000);
+    /* blocking */
+    while (OS_GetTicks() < tmo_tick)
+    {
+        if (PLAY_STOP == get_current_play_status(1))
+        {
+            /* audio stream abort, write fin to the stream. */
+            container.is_fin = 1;
+            container.size = 0;
+            ret = _on_incoming_audio(container);
+            LOG_I("Audio stream abort, write fin packet{%d}", ret);
+            return -1;
+        }
+        ret = _on_incoming_audio(container);
+        if (ret >= 0) return ret;
+        OS_MsDelay(10);
+    }
+    /* timeout, return failure */
+    LOG_E("Audio stream write timeout");
+    return -1;
+}
+
 static int https_opus_download_callback(const char *recvbuf, int32_t recvbuf_len, int32_t total_bytes, int8_t is_recv_finished)
 {
     (void)(total_bytes);
+
+    int size = is_recv_finished ? 0 : recvbuf_len;
+    int ret = size;
+
     if (is_recv_finished)
     {
         set_net_play_status(PLAY_STOP);
@@ -83,10 +113,11 @@ static int https_opus_download_callback(const char *recvbuf, int32_t recvbuf_len
             .frame_size = 80,
             .codec = "opus",
         };
-        return _on_incoming_audio(container);
+        LOG_D("On server incoming audio size{%d} codec{%s} isfin{%d} isstream{%d}", container.size, container.codec, container.is_fin, container.is_stream);
+        ret = on_incoming_audio_try_post(container);
     }
 
-    return recvbuf_len;
+    return ret;
 }
 
 static int https_mp3_download_callback(const char *recvbuf, int32_t recvbuf_len, int32_t total_bytes, int8_t is_recv_finished)
@@ -107,7 +138,8 @@ static int https_mp3_download_callback(const char *recvbuf, int32_t recvbuf_len,
             .is_fin = is_recv_finished,
             .codec = "mp3",
         };
-        ret = _on_incoming_audio(container);
+        LOG_D("On server incoming audio size{%d} codec{%s} isfin{%d} isstream{%d}", container.size, container.codec, container.is_fin, container.is_stream);
+        ret = on_incoming_audio_try_post(container);
     }
 
     if (is_recv_finished)
@@ -120,16 +152,21 @@ static int https_mp3_download_callback(const char *recvbuf, int32_t recvbuf_len,
 
 static void cos_adapter_player_download_task_entry(void *params)
 {
+    int ret = 0;
     char *url = (char *)params;
     const char *format = url_format_get(url);
 
+    (void)(ret);
+
+    LOG_D("COS-Thread enter");
+
     if (!strcmp("mp3", format))
     {
-        http_get_with_callback(hi, url, https_mp3_download_callback);
+        ret = http_get_with_callback(hi, url, https_mp3_download_callback);
     }
     else if (!strcmp("opus", format))
     {
-        http_get_with_callback(hi, url, https_opus_download_callback);
+        ret = http_get_with_callback(hi, url, https_opus_download_callback);
     }
     else
     {
@@ -137,6 +174,10 @@ static void cos_adapter_player_download_task_entry(void *params)
         if (_on_error) _on_error("/error/server/format");
         set_net_play_status(PLAY_STOP);
     }
+
+    http_close(hi);
+
+    LOG_D("COS-Thread exit, http ret code: %d", ret);
 
     OS_ThreadDelete(&tid_download);
 }
@@ -157,6 +198,7 @@ void set_net_play_status(cos_adapter_player_play_status_t stat)
 void cos_adapter_player_net_music_mode_init(void)
 {
     if (NULL == hi) LN_ASSERT(NULL != (hi = httpinfo_new()));
+    http_init(&hi, FALSE);
 }
 
 void cos_adapter_player_net_music_mode_exit(void)
@@ -168,7 +210,21 @@ int cos_adapter_player_net_music_start(char* url)
 {
     int ret = 0;
 
+    if (PLAY_STOP != get_current_play_status(1))
+    {
+        set_net_play_status(PLAY_STOP);
+        OS_MsDelay(40);
+    }
+
+    if (OS_ThreadIsValid(&tid_download))
+    {
+        LOG_E("cos adapter stop failed, new start abort.");
+        return -1;
+    }
+
     set_net_play_status(PLAY_START);
+
+    LOG_D("COS-Thread create");
 
     ret = OS_ThreadCreate(&tid_download
                     , "audio_dl"

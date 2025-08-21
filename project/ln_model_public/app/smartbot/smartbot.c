@@ -6,7 +6,7 @@
 #include "configuration.h"
 
 #define LOG_TAG     "[SBOT]"
-#define LOG_LEVEL   LOG_LEVEL_DEBUG
+#define LOG_LEVEL   LOG_LEVEL_INFO
 #include <utils/debug/ulog/ulog.h>
 
 typedef struct sbot_message
@@ -70,7 +70,7 @@ static void smartbot_task_entry(void *arg)
                     break;
                 }
 
-                // LOG(LOG_LVL_INFO, "[SBOT] Event received: %d\r\n", message.event);
+                LOG_D("Event received: %d", message.event);
 
                 switch (message.event)
                 {
@@ -121,6 +121,8 @@ static void smartbot_task_entry(void *arg)
                         break;
                     case SBOT_EVENT_AUDIO_INPUT_FIN:
                         MODE_CALL(sbot_mode_get(), on_mic_stop);
+                        /* cos server在stop处理中会占用cpu 100ms左右，导致mic stop的串口帧无法及时下发，这里增加10ms延迟，实测1ms就可下发mic stop */
+                        OS_MsDelay(10);
                         if (on_sbot_on_record_stop) on_sbot_on_record_stop();
                         break;
                     case SBOT_EVENT_PUSH_FRAME_DONE:
@@ -132,8 +134,16 @@ static void smartbot_task_entry(void *arg)
                     {
                         sbot_audio_res_t *res = NULL;
                         if (sbot_player_load_res_busy()) break;
-                        if (OS_OK != OS_QueueReceive(&q_audio_local, (void *)&res, 0)) break;
-                        if (sbot_player_load_res(res)) break;
+                        if (OS_OK != OS_QueueReceive(&q_audio_local, (void *)&res, 0))
+                        {
+                            LOG_D("Audio queue empty, no prompt tone left.");
+                            break;
+                        }
+                        if (sbot_player_load_res(res))
+                        {
+                            LOG_D("Audio queue load failed");
+                            break;
+                        }
                         sbot_player_push_frame();
                         break;
                     }
@@ -162,13 +172,13 @@ static void on_mode_event(sbot_event_t event)
 static void on_player_started(void)
 {
     MODE_CALL(sbot_mode_get(), on_spk_start);
-    LOG_I("------------------------------ Start playing -----------------------------\r\n");
+    LOG_I("------------------------------ Start playing -----------------------------");
 }
 
 static void on_player_stopped(void)
 {
     MODE_CALL(sbot_mode_get(), on_spk_stop);
-    LOG_I("------------------------------ Stop playing ------------------------------\r\n");
+    LOG_I("------------------------------ Stop playing ------------------------------");
 }
 
 int smartbot_init(void)
@@ -181,6 +191,7 @@ int smartbot_init(void)
     sbot_player_init(smartbot_send_event);
 
     sbot_mode_register_callback(on_mode_event);
+    sbot_mode_init();
 
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_message, 32, sizeof(sbot_message_t)));
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_audio_local, 4, sizeof(sbot_audio_res_t *)));
@@ -216,14 +227,24 @@ int smartbot_audio_play_local(sbot_audio_res_id_t id)
     return 0;
 }
 
+int smartbot_audio_clear_stream(void)
+{
+    LOG_D("Smartbot audio clear stream");
+    return sbot_player_clear_frames();
+}
+
 int smartbot_audio_play_stream(sbot_audio_frame_t frame)
 {
-    int ret;
-    // LOG(LOG_LVL_INFO, "[SBOT] SmartBot audio play stream %ld bytes\r\n", frame.size);
+    int ret = 0;
+    LOG_D("Smartbot audio play stream %ld bytes", frame.size);
     ret = sbot_player_load_frame(frame, 500);
-    if (ret < 0) return ret;
+    if (ret < 0)
+    {
+        LOG_W("Smartbot audio stream play {%ld} bytes failed{%d}, alloc{%d}", frame.size, ret, frame.alloc);
+        if (frame.alloc) OS_Free((void *)frame.data);
+    }
     smartbot_send_event(SBOT_EVENT_AUDIO_OUTPUT, NULL, 0);
-    return 0;
+    return ret;
 }
 
 int smartbot_audio_set_volume(uint8_t vol)

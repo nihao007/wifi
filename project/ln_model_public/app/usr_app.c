@@ -44,7 +44,7 @@ struct config CFG =
     },
 };
 
-#ifdef CONFIG_SMARTBOT_FLOWCTRL_USING_IO
+#if defined(CONFIG_SMARTBOT_FLOWCTRL_USING_IO) && CONFIG_SMARTBOT_FLOWCTRL_USING_IO
 static void smartbot_flowctrl_io_init(void)
 {
     gpio_init_t_def gpio_init = { .pin = CONFIG_SMARTBOT_FC_IO_PIN, };
@@ -120,6 +120,11 @@ static void _smartbot_on_audio_record_stop(void)
     server_send_stop_listening();
 }
 
+static void _audio_pipeline_on_audio_clear(void)
+{
+    smartbot_audio_clear_stream();
+}
+
 static void _audio_pipeline_on_audio_sink(audio_chunk_t sink)
 {
     sbot_audio_frame_t frame =
@@ -139,6 +144,7 @@ static int _server_on_incoming_audio(audio_container_t container)
         .data = (const uint8_t *)container.data,
         .size = container.size,
         .frame_size = container.frame_size,
+        .frame_off = container.frame_off,
         .is_stream = container.is_stream,
         .is_fin = container.is_fin,
     };
@@ -154,6 +160,12 @@ static int _server_on_incoming_audio(audio_container_t container)
     else LN_ASSERT(0);
 
     return audio_pipeline_process(chunk);
+}
+
+static int _server_on_incoming_abort(void)
+{
+    audio_pipeline_clear();
+    return 0;
 }
 
 static void _server_on_error(const char *message)
@@ -216,10 +228,12 @@ static void _ota_upgrade_on_check_done(void)
 {
     LOG(LOG_LVL_INFO, "[APP] ota upgrade on check done\r\n");
 
+    audio_pipeline_on_audio_clear(_audio_pipeline_on_audio_clear);
     audio_pipeline_on_audio_sink(_audio_pipeline_on_audio_sink);
     audio_pipeline_init();
 
     server_on_incoming_audio(_server_on_incoming_audio);
+    server_on_incoming_abort(_server_on_incoming_abort);
     server_on_error(_server_on_error);
     server_on_connected(_server_on_connected);
     server_on_active(_server_on_active);
@@ -332,7 +346,7 @@ void creat_usr_app_task(void)
     uart_async_on_incoming_data(_uart_on_incoming_data);
     uart_aysnc_init();
 
-#ifdef CONFIG_SMARTBOT_FLOWCTRL_USING_IO
+#if defined(CONFIG_SMARTBOT_FLOWCTRL_USING_IO) && CONFIG_SMARTBOT_FLOWCTRL_USING_IO
     smartbot_flowctrl_io_init();
     smartbot_on_flowctrl_ready(smartbot_flowctrl_is_ready);
 #endif /* CONFIG_SMARTBOT_FLOWCTRL_USING_IO */
@@ -356,6 +370,8 @@ void creat_usr_app_task(void)
     network_manager_on_netconfig_ready(_network_manager_on_netconfig_ready);
     network_manager_on_net_connected(_network_manager_on_net_connected);
     network_manager_init();
+
+    server_preinit();
 
 #if  WIFI_TEMP_CALIBRATE
     OS_ThreadCreate(&g_temp_cal_thread
