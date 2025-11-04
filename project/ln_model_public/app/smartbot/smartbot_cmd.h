@@ -97,6 +97,18 @@ struct __PACKED__ sbot_cmd_mic_data
     uint8_t     data[0];
 };
 
+struct __PACKED__ sbot_cmd_timeout_event
+{
+    uint8_t     cmd;
+    uint32_t    event;
+};
+
+struct __PACKED__ sbot_cmd_wakeup_event
+{
+    uint8_t     cmd;
+    uint32_t    event;
+};
+
 struct __PACKED__ sbot_cmd_wakeup_confirm
 {
     uint8_t     cmd;

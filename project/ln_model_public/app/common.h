@@ -31,7 +31,11 @@ extern "C" {
 #if defined(CONFIG_SERVER_IMPL_COS)
     #define COS_BLE_NET_CFG_EN
     #define CONFIG_SBOT_MODE_VAD_CONV_ENABLE    (0)
+#elif defined(CONFIG_SERVER_IMPL_QINIU)
+    #define CONFIG_MIC_STOP_SET_DEACTIVATE      (0)
+    #define CONFIG_SBOT_MODE_VAD_CONV_ENABLE    (1)
 #else
+    #define CONFIG_MIC_STOP_SET_DEACTIVATE      (1)
     #define CONFIG_SBOT_MODE_VAD_CONV_ENABLE    (1)
 #endif
 /** @} */

@@ -21,7 +21,20 @@
 #include "network_manager.h"
 #include "configuration.h"
 
+#include "ota_port.h"
+#include "ota_image.h"
+#include "ota_types.h"
+#include "hal/hal_flash.h"
+#include "utils/reboot_trace/reboot_trace.h"
+
 #include "common.h"
+#include <math.h>
+
+
+#define TEST_OTA_UPGRADE 0
+#define TEST_OTA_UPGRADE_URL "http://192.168.1.107:8000/flashimage-ota-xz-v0.1.bin"
+#define TEST_OTA_UPGRADE_FAKE 0 // do not really upgrade or write to flash
+
 
 #define URL_OTA_ACTIVATE    "https://api.tenclass.net/xiaozhi/ota/"
 
@@ -30,6 +43,29 @@
 #define HTTP_POST_BODY  "{ \
 \"application\":{\"version\":\"%s\",\"elf_sha256\":\"%s\"}, \
 \"board\":{\"type\":\"%s\",\"name\":\"%s\",\"ssid\":\"%s\",\"rssi\":%d,\"channel\":%d,\"ip\":\"%s\",\"mac\":\"%s\"}}"
+
+// for ota
+static uint32_t parse_version(const char *ver_str) {
+  char *token;
+  char copy[64];
+
+  snprintf(copy, sizeof(copy) - 1, "%s", ver_str);
+  char *ptr = copy;
+  uint32_t result = 0;
+
+  for (int i=0, weight=3; (token = strsep(&ptr, ".")) != NULL && weight >=0; i++, weight--) {
+    result += atoi(token) * (uint32_t)pow(100, weight);
+  }
+
+  return result;
+}
+
+static bool is_new_version(const char *ver_str) {
+  uint32_t old_ver = parse_version(APP_VERSION);
+  uint32_t new_ver = parse_version(ver_str);
+
+  return new_ver > old_ver;
+}
 
 static int parse_json_http_post_rsp(const char *json_str)
 {
@@ -58,6 +94,11 @@ static int parse_json_http_post_rsp(const char *json_str)
         strncpy(CFG.mqtt.password,  password->valuestring,  sizeof(CFG.mqtt.password) - 1);
     }
 
+#if TEST_OTA_UPGRADE
+    (void)(firmware);
+    strncpy(CFG.ota_882h.version, "1.2.0", sizeof(CFG.ota_882h.version) - 1);
+    strncpy(CFG.ota_882h.url, TEST_OTA_UPGRADE_URL, sizeof(CFG.ota_882h.url) - 1);
+#else
     /* firmware */
     firmware = cJSON_GetObjectItem(json, "firmware");
     if (!firmware) goto __exit_err;
@@ -71,6 +112,7 @@ static int parse_json_http_post_rsp(const char *json_str)
         strncpy(CFG.ota_882h.version, version->valuestring, sizeof(CFG.ota_882h.version) - 1);
         strncpy(CFG.ota_882h.url,     url->valuestring,     sizeof(CFG.ota_882h.url) - 1);
     }
+#endif
 
     /* activation */
     activation = cJSON_GetObjectItem(json, "activation");
@@ -270,6 +312,235 @@ int ota_activate(char *url) {
     return ret;
 }
 
+#define SECTOR_SIZE_4KB            (1024 * 4)
+
+typedef struct {
+  unsigned char sector_buf[SECTOR_SIZE_4KB];
+  size_t sector_offset;
+  uint32_t flash_ota_start_addr;
+  uint32_t flash_ota_offset;
+  int error_code;
+} upgrade_priv_t;
+
+upgrade_priv_t *ota_ctx = NULL;
+
+/**
+ * @brief Pre-check the image file to be downloaded.
+ *
+ * @attention None
+ *
+ * @param[in]  app_offset  The offset of the APP partition in Flash.
+ * @param[in]  ota_hdr     pointer to ota partition info struct.
+ *
+ * @return  whether the check is successful.
+ * @retval  #LN_TRUE     successful.
+ * @retval  #LN_FALSE    failed.
+ */
+static bool ota_download_precheck(uint32_t app_offset, image_hdr_t * ota_hdr) {
+  image_hdr_t *app_hdr = NULL;
+  if (NULL == (app_hdr = OS_Malloc(sizeof(image_hdr_t)))) {
+    LOG(LOG_LVL_ERROR, "[%s:%d] malloc failed.\r\n", __func__, __LINE__);
+    return false;
+  }
+
+  if ( OTA_ERR_NONE != image_header_fast_read(app_offset, app_hdr) ) {
+    LOG(LOG_LVL_ERROR, "failed to read app header.\r\n");
+    goto ret_err;
+  }
+
+  if ((ota_hdr->image_type == IMAGE_TYPE_ORIGINAL) || \
+        (ota_hdr->image_type == IMAGE_TYPE_ORIGINAL_XZ)) 
+    {
+#if !TEST_OTA_UPGRADE
+        // check version
+        if (((ota_hdr->ver.ver_major << 8) + ota_hdr->ver.ver_minor) == \
+            ((app_hdr->ver.ver_major << 8) + app_hdr->ver.ver_minor)) {
+            LOG(LOG_LVL_ERROR, "[%s:%d] same version, do not upgrade!\r\n",
+                    __func__, __LINE__);
+            goto ret_err;
+        }
+#endif
+        // check file size
+        if (((ota_hdr->img_size_orig + sizeof(image_hdr_t)) > APP_SPACE_SIZE) || \
+            ((ota_hdr->img_size_orig_xz + sizeof(image_hdr_t)) > OTA_SPACE_SIZE)) {
+            LOG(LOG_LVL_ERROR, "[%s:%d] size check failed.\r\n", __func__, __LINE__);
+            goto ret_err;
+        }
+  } else {
+    //image type not support!
+    goto ret_err;
+  }
+
+  OS_Free(app_hdr);
+  return true;
+    
+ret_err:
+  OS_Free(app_hdr);
+  return false;
+}
+
+// @return comsumed recv buffer
+static bool on_receive_firmware_data(upgrade_priv_t *priv, const unsigned char *data, size_t size) {
+  size_t consumed = 0;
+  size_t nleft = size;
+
+  while (nleft > 0) {
+    if (priv->sector_offset + nleft < SECTOR_SIZE_4KB) {
+      // copy partial 
+      memcpy(priv->sector_buf + priv->sector_offset, data + consumed, nleft);
+      priv->sector_offset += nleft;
+      consumed += nleft;
+      break;
+    }
+
+    nleft = priv->sector_offset + nleft - SECTOR_SIZE_4KB;
+    size_t nread = SECTOR_SIZE_4KB - priv->sector_offset;
+
+    memcpy(priv->sector_buf + priv->sector_offset, data + consumed, nread);
+    priv->sector_offset += nread;
+    consumed += nread;
+
+    // trigger write
+    // write to flash
+    LOG(LOG_LVL_INFO, "write at flash: 0x%08lx\r\n", priv->flash_ota_start_addr + priv->flash_ota_offset);
+
+    if(priv->flash_ota_offset == 0) {
+      if (!ota_download_precheck(APP_SPACE_OFFSET, (image_hdr_t *) priv->sector_buf)) {
+        LOG(LOG_LVL_ERROR, "ota download precheck failed\r\n");
+        return false;
+      }
+    }
+
+#if TEST_OTA_UPGRADE && TEST_OTA_UPGRADE_FAKE
+#else
+    hal_flash_erase(priv->flash_ota_start_addr + priv->flash_ota_offset, SECTOR_SIZE_4KB);
+    hal_flash_program(priv->flash_ota_start_addr + priv->flash_ota_offset, SECTOR_SIZE_4KB, (uint8_t *)priv->sector_buf);
+#endif
+
+    priv->flash_ota_offset += SECTOR_SIZE_4KB;
+    memset(priv->sector_buf, 0, SECTOR_SIZE_4KB);
+    priv->sector_offset = 0;
+  }
+
+  return true;
+}
+
+/**
+ * @brief save last block and clear flags.
+ * @return return LN_TRUE on success, LN_FALSE on failure.
+ */
+static bool ota_persistent_finish(upgrade_priv_t *priv) {
+  if (priv->flash_ota_offset == 0) {
+    LOG(LOG_LVL_ERROR, "ota persistent finish failed, empty header\r\n");
+    return false;
+  }
+
+  // write to flash
+  LOG(LOG_LVL_INFO, "write at flash: 0x%08lx\r\n", priv->flash_ota_start_addr + priv->flash_ota_offset);
+#if TEST_OTA_UPGRADE && TEST_OTA_UPGRADE_FAKE
+#else
+  hal_flash_erase(priv->flash_ota_start_addr + priv->flash_ota_offset, SECTOR_SIZE_4KB);
+  hal_flash_program(priv->flash_ota_start_addr + priv->flash_ota_offset, SECTOR_SIZE_4KB, (uint8_t *)priv->sector_buf);
+#endif
+
+  priv->sector_offset = 0;
+  return true;
+}
+
+static void update_ota_state(void) {
+  upg_state_t state = UPG_STATE_DOWNLOAD_OK;
+  ln_nvds_set_ota_upg_state(state);
+}
+
+/**
+ * @brief check ota image header, body.
+ * @return return LN_TRUE on success, LN_FALSE on failure.
+ */
+static bool ota_verify_download(void) {
+  image_hdr_t ota_header;
+
+  if ( OTA_ERR_NONE != image_header_fast_read(OTA_SPACE_OFFSET, &ota_header) ) {
+    LOG(LOG_LVL_ERROR, "failed to read ota header.\r\n");
+    return false;
+  }
+
+  if ( OTA_ERR_NONE != image_header_verify(&ota_header) ) {
+    LOG(LOG_LVL_ERROR, "failed to verify ota header.\r\n");
+    return false;
+  }
+
+  if ( OTA_ERR_NONE != image_body_verify(OTA_SPACE_OFFSET, &ota_header)) {
+    LOG(LOG_LVL_ERROR, "failed to verify ota body.\r\n");
+    return false;
+  }
+
+  LOG(LOG_LVL_INFO, "Succeed to verify OTA image content.\r\n");
+  return true;
+}
+
+static int http_firmware_get_callback(const char *recvbuf, int32_t recvbuf_len, int32_t total_bytes, int8_t is_recv_finished)
+{
+    (void) total_bytes;
+
+    if (is_recv_finished) {
+        // check if download content ok
+        if (!ota_persistent_finish(ota_ctx)) {
+            return -1;
+        }
+    } else {
+        if (!on_receive_firmware_data(ota_ctx, (const unsigned char *)recvbuf, recvbuf_len)) {
+            return -1;
+        }
+    }
+
+    return recvbuf_len;
+}
+
+static int ota_upgrade(const char *url) {
+    HTTP_INFO *http_info = NULL;
+    upgrade_priv_t *priv = OS_Malloc(sizeof(upgrade_priv_t));
+    if (priv == NULL) {
+        LOG_EMSG("malloc for upgrade_priv_t failed.\r\n");
+        return -1;
+    }
+
+    memset(priv, 0, sizeof(upgrade_priv_t));
+
+    priv->flash_ota_start_addr  = OTA_SPACE_OFFSET;
+
+    ota_ctx = priv;
+
+    if (NULL == (http_info = httpinfo_new())) {
+        LOG_EMSG("malloc for @http_info failed.\r\n");
+        OS_Free(priv);
+        return -1;
+    }
+
+    int ret = 0;
+    int recv_total = http_get_with_callback(http_info, (char *)url, http_firmware_get_callback);
+    if (recv_total < 0) {
+        LOG_EMSG("ota upgrade failed.\r\n");
+        ret = recv_total;
+    } else {
+        LOG(LOG_LVL_INFO, "total received %d bytes. ota verify image ...\r\n", recv_total);
+
+        if (ota_verify_download()) {
+            update_ota_state();
+            ln_chip_reboot();
+        } else {
+            LOG(LOG_LVL_ERROR, "upgrade verify failed\r\n");
+            ret = -1;
+        }
+    }
+
+    http_close(http_info);
+    httpinfo_delete(http_info);
+    OS_Free(priv);
+    ota_ctx = NULL;
+
+    return ret;
+}
+
 static OS_Thread_t ota_activate_thread = {0};
 
 static void (*_on_activated)(void) = NULL;
@@ -283,6 +554,11 @@ static void ota_activate_thread_entry(void *arg)
     LOG(LOG_LVL_INFO, "ota_activate_thread_entry 1 free heap: %d\r\n", OS_GetFreeHeapSize());
 
     http_check_version(URL_OTA_ACTIVATE);
+
+    if (CFG.ota_882h.url[0] && CFG.ota_882h.version[0] && is_new_version(CFG.ota_882h.version)) {
+        LOG(LOG_LVL_INFO, "Fonud new verison %s, do upgrade ...\r\n", CFG.ota_882h.version);
+        ota_upgrade(CFG.ota_882h.url);
+    }
 
     LOG(LOG_LVL_INFO, "ota_activate_thread_entry 2 free heap: %d\r\n", OS_GetFreeHeapSize());
 

@@ -22,5 +22,6 @@ enum trans_svc_att_idx
 void     ble_app_task_creat(void);
 uint16_t ble_get_notify_handle(int index);
 void     ble_trans_svr_notify_send(char *data, uint16_t data_len);
+void     ble_app_adv_stop(void);
 
 #endif // _USR_BLE_APP_H_

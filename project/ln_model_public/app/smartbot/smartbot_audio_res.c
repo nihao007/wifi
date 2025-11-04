@@ -189,6 +189,17 @@ static sbot_audio_res_t *audio_res_table[] = {
 
 sbot_audio_res_t *sbot_audio_res_get(sbot_audio_res_id_t id)
 {
-    if (id >= AUDIO_RES_MAX) return NULL;
-    return audio_res_table[id];
+    if (id < AUDIO_RES_MAX) {
+        return audio_res_table[id];
+    } else {
+        if (id >= AUDIO_RES_WAKEUP)
+            return audio_res_table[AUDIO_RES_WAKEUP];
+        else
+            return NULL;
+    }
+}
+
+void sbot_audio_res_init(const uint8_t *bin_data)
+{
+    (void)(bin_data);
 }

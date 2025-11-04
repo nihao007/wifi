@@ -17,7 +17,9 @@ void smartbot_on_flowctrl_ready(bool (*is_io_ready)(void));
 
 void smartbot_on_ui_event(sbot_event_t event);
 
-void smartbot_on_wakeup(void (*cb)(void));
+void smartbot_on_wakeup(void (*cb)(uint8_t *data, uint16_t size));
+
+void smartbot_on_timeout(void (*cb)(void));
 
 void smartbot_on_mode_switch(void (*cb)(void));
 
@@ -27,9 +29,11 @@ void smartbot_on_audio_record_data(void (*cb)(uint8_t *data, uint16_t size));
 
 void smartbot_on_audio_record_stop(void (*cb));
 
+void smartbot_on_get_local_audio_data(const uint8_t *(*cb)(void));
+
 void smartbot_proto_input(uint8_t *data, uint16_t size);
 
-int smartbot_audio_play_local(sbot_audio_res_id_t id);
+int smartbot_audio_play_local(int id);
 
 int smartbot_audio_clear_stream(void);
 

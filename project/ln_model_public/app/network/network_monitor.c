@@ -3,14 +3,6 @@
 
 #define CALLBACK(func) do { if (func) func(); } while (0)
 
-typedef enum network_status
-{
-    NET_DISCONNECTED,
-    NET_CONNECTED,
-    NET_UNSTABLE,
-}
-network_status_t;
-
 typedef struct network_monitor
 {
     network_status_t status;
@@ -107,6 +99,11 @@ void network_monitor_invoke(network_event_t event)
         default:
             break;
     }
+}
+
+network_status_t network_monitor_get_cur_status(void)
+{
+    return _ctx.status;
 }
 
 void network_monitor_on_anomaly(void (*cb)(void)) { on_network_anomaly = cb; }

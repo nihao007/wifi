@@ -66,7 +66,7 @@ char *get_client_id_str(void) {
     if (header == NULL) {
         return NULL;
     }
-    
+
     ota_port_init();
     image_header_fast_read(APP_SPACE_OFFSET, header);
     snprintf(client_id_str, sizeof(client_id_str), "%08lx-%04lx-%04lx-%02x%02x-%08lx%04x", \

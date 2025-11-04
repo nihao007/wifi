@@ -541,7 +541,7 @@ rws_bool rws_socket_recv(rws_socket s)
                 // net_status = -1;
                 /* Connection error */
             }
-#endif            
+#endif
         }
     }
 
@@ -768,7 +768,7 @@ void rws_socket_send_handshake(rws_socket s)
     writed += rws_sprintf(ptr + writed, 1024 - writed,
                           "Upgrade: websocket\r\n"
                           "Connection: Upgrade%s\r\n", "");
-    
+
     if (s->token && s->token_field) {
         writed += rws_sprintf(ptr + writed, 1024 - writed,
                         "%s: %s\r\n",
@@ -1033,6 +1033,15 @@ void rws_socket_append_send_frames(rws_socket s, _rws_frame * frame)
         s->send_frames = rws_list_create();
         s->send_frames->value = frame_list_var;
     }
+}
+
+rws_bool rws_socket_send_mem_used_out(rws_socket s, size_t send_len)
+{
+    if (s->send_append_size + send_len > s->max_send_append_size) {
+        DBG("##send_mem_size used out: %d, max: %d", s->send_append_size, s->max_send_append_size);
+        return rws_true;
+    }
+    return rws_false;
 }
 
 rws_bool rws_socket_send_text_priv2(rws_socket s, const char * text, size_t len)
@@ -1304,7 +1313,7 @@ int rws_ssl_conn(rws_socket s)
         ret = -1;
         goto exit;
     }
-    
+
     if ((ret = mbedtls_ssl_set_hostname(&ssl->ssl_ctx, s->host)) != 0) {
         DBG("mbedtls_ssl_set_hostname returned -0x%x", -ret);
         ret = -1;

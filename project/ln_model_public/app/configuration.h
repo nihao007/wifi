@@ -8,6 +8,12 @@ extern "C" {
 #include <stdint.h>
 #include <stdbool.h>
 
+struct config_websocket
+{
+    char url[50];
+    char token[500];
+};
+
 struct config_mqtt
 {
     char hostname[32];           /*!< Hostname, to set ipv4 pass it as string) */
@@ -21,7 +27,7 @@ struct config_activate
     char     act_code[8];
     char     act_message[32];
     bool     act_challenging;
-    char     act_challenge[40]; 
+    char     act_challenge[40];
 };
 
 struct config_fw
@@ -41,6 +47,7 @@ struct config_smartbot
 struct config
 {
     struct config_mqtt mqtt;
+    struct config_websocket websocket;
     struct config_activate activate;
     struct config_fw ota_882h;
     struct config_fw ota_8006;

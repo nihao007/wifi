@@ -6,7 +6,7 @@
 //HTTP headers
 #define ACT_VERSION      (2) //1 or 2
 #define USER_AGENT       "bread-compact-wifi-128x64/1.0.1" //board_name/firmware_ver
-#define ACCEPT_LANGUAGE  "en-US" //"en-US" "en-GB" "zh-CN" "zh-TW" "ja" "ko" 
+#define ACCEPT_LANGUAGE  "en-US" //"en-US" "en-GB" "zh-CN" "zh-TW" "ja" "ko"
 #define CONTENT_TYPE     "application/json"
 
 //BODY

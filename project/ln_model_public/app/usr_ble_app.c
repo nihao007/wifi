@@ -25,9 +25,11 @@
 #include "common.h"
 #include "network_manager.h"
 #include "cJSON.h"
+#include <stdbool.h>
 
 extern uint8_t *get_mac_addr(void);
 static bd_addr_t g_ble_addr = {0};
+static bool g_ble_disconnect_adv_start_flag = true; // 控制断开蓝牙时是否开始ble广告
 
 enum ble_usr_msg_type
 {
@@ -231,7 +233,7 @@ static void app_set_adv_data(void)
     adv_data_param.length = adv_data_len;
     adv_data_param.data = adv_data;
     ln_ble_adv_data_set(&adv_data_param);
-    
+
     hexdump(LOG_LVL_INFO, (const char *)"legacy_adv", adv_data, adv_data_len);
 }
 
@@ -241,7 +243,7 @@ static void app_set_scan_resp_data(void)
     uint8_t adv_data_len = 0;
     uint8_t adv_data[ADV_DATA_LEGACY_MAX] = {0};
     ln_adv_data_t adv_data_param;
-    
+
     /*add item ble_addr*/
     adv_data[0] = BD_ADDR_LEN + 1;
     adv_data[1] = GAP_AD_TYPE_LE_BT_ADDR;
@@ -252,7 +254,7 @@ static void app_set_scan_resp_data(void)
     adv_data_param.length = adv_data_len;
     adv_data_param.data = adv_data;
     ln_ble_adv_scan_rsp_data_set(&adv_data_param);
-    
+
     hexdump(LOG_LVL_INFO, (const char *)"legacy_scan_rsp", adv_data, adv_data_len);
 }
 #endif
@@ -276,7 +278,8 @@ static void ln_ble_disconnect_cb(void *arg)
 
     if((ble_role & BLE_ROLE_PERIPHERAL)) {
         if(BLE_CONFIG_AUTO_ADV && LE_ADV_STATE_STOPED == le_adv_state_get()) {
-            ln_ble_adv_start();
+            if (g_ble_disconnect_adv_start_flag == true)
+                ln_ble_adv_start();
         }
         g_user_svc_desc_tab[0].ccc = 0;
     }
@@ -297,13 +300,13 @@ static void ln_ble_gatt_write_req_cb(void *arg)
     ble_evt_gatt_write_req_t *p_gatt_write = (ble_evt_gatt_write_req_t *)arg;
 
     hexdump(LOG_LVL_INFO, "[recv data]", (void *)p_gatt_write->value, p_gatt_write->length);
-    
+
     uint8_t ccc_handle = g_user_svc_desc_tab[0].desc.start_handle + DATA_TRANS_DECL_CHAR_TX_CCC;
     if(ccc_handle == p_gatt_write->handle) {
         g_user_svc_desc_tab[0].ccc = *((uint16_t *)p_gatt_write->value);
         return;
     }
-    
+
     uint8_t *value = blib_malloc(p_gatt_write->length);
 	if (value == NULL) {
 		LOG(LOG_LVL_ERROR, "gatt_write_req malloc failed\r\n");
@@ -355,7 +358,7 @@ static void ln_ble_stack_init(void)
 
     //4.stack start
     ln_gap_reset();
-    
+
     uint8_t *mac = g_ble_addr.addr;
     LOG(LOG_LVL_INFO, "+--------------- ble stack init ok -----------+\r\n");
     LOG(LOG_LVL_INFO, "|ble role : %-22d            |\r\n",  role);
@@ -462,7 +465,7 @@ void ble_app_task_entry(void *params)
     static char recv_data[BLE_RECV_LEN + 1] = {0};
     static uint16_t recv_index = 0;
     uint16_t len = 0;
-    
+
     ble_usr_msg_t usr_msg;
     // ble_evt_connected_t *p_param = NULL;
 
@@ -535,7 +538,7 @@ void ble_app_task_entry(void *params)
 }
 
 /**
- * 
+ *
  */
 void cos_netconfig_info_parser_shell(char *data, uint16_t data_len)
 {
@@ -545,6 +548,17 @@ void cos_netconfig_info_parser_shell(char *data, uint16_t data_len)
 
 void ble_app_task_creat(void) {
     OS_ThreadCreate(&ble_g_usr_app_thread, "BleUsrAPP", ble_app_task_entry, NULL, OS_PRIORITY_BELOW_NORMAL, BLE_USR_APP_TASK_STACK_SIZE);
+}
+
+void ble_app_adv_stop(void) {
+    g_ble_disconnect_adv_start_flag = false;
+    uint8_t role = ln_kv_ble_usr_data_get()->ble_role;
+    if(role & BLE_ROLE_PERIPHERAL) {
+        LOG(LOG_LVL_INFO, "[%s,%d], stop adv. st:%d\r\n", __func__, __LINE__, le_adv_state_get());
+        if(LE_ADV_STATE_STARTED == le_adv_state_get()) {
+            ln_ble_adv_stop(); // 停止广播
+        }
+    }
 }
 
 uint16_t ble_get_notify_handle(int index) {

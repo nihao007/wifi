@@ -35,12 +35,12 @@ enum netcfg_msg_type {
     NETCFG_ID_SUCCESSFUL,
 };
 
-typedef enum 
+typedef enum
 {
     NETCFG_WAIT_NET_CONFIG  = 0, //未配网状态
     NETCFG_GOT_NET_INFO     = 1, //获取到ssid/pwd
     NETCFG_WIFI_CONNECTED   = 2, //连接路由器 got_ip
-    NETCFG_DEV_ACTIVATED    = 3, 
+    NETCFG_DEV_ACTIVATED    = 3,
     NETCFG_DEV_NO_ACTIVATED = 4,
     NETCFG_SUCCESSFUL       = 5, //配网成功（连接云端成功）
 }net_cfg_state_code_t;
@@ -51,6 +51,7 @@ static uint8_t psk_value[40] = {0x0};
 static uint8_t g_sta_bssid[BSSID_LEN] = {0};
 
 static uint8_t netcfg_mode = 0;
+static uint8_t g_route_state = NETCFG_WAIT_NET_CONFIG;
 
 wifi_sta_connect_t g_connect = {
 #if WIFI_AP_CONFIG_ENABLE
@@ -73,11 +74,13 @@ typedef struct {
 static OS_Queue_t _msg_queue;
 
 static void (*_on_netconfig_start_cb)(void);
+static void (*_on_netconfig_got_net_info_cb)(void);
 static void (*_on_netconfig_ready_cb)(void);
 static void (*_on_netconfig_succeed_cb)(void);
 static void (*_on_netconfig_failed_cb)(void);
 static void (*_on_net_connected_cb)(void);
 static void (*_on_net_disconnected_cb)(void);
+static void (*_on_net_connect_failed_cb)(void);
 
 static void _msg_queue_send(uint16_t id, uint16_t length, void *msg) {
     ncfg_msg_t _msg;
@@ -97,7 +100,7 @@ void wifi_sta_connect_route(void)
         .scan_type = WIFI_SCAN_TYPE_ACTIVE,
         .scan_time = 20,
     };
-    
+
     conn->psk_value = NULL;
     if (strlen(conn->pwd) != 0) {
         if (0 == ln_psk_calc(conn->ssid, conn->pwd, psk_value, sizeof (psk_value))) {
@@ -141,7 +144,7 @@ static void ble_send_wifi_ap_list(void)
         last_tick = OS_GetTicks();
         return;
     }
-    last_tick = OS_GetTicks();    
+    last_tick = OS_GetTicks();
 
     wifi_manager_ap_list_update_enable(LN_FALSE);
     // 1.get ap info list.
@@ -197,14 +200,17 @@ static void ble_send_netcfg_state(int netcfg_state)
 
 static void ble_send_activation_code(char *act_code)
 {
-    char json_str_buf[60] = {0}; 
+    char json_str_buf[60] = {0};
     snprintf(json_str_buf, sizeof(json_str_buf), "{\"act_code\":\"%s\"}\r\n", act_code);
     ble_trans_svr_notify_send(json_str_buf, strlen(json_str_buf));
     LOG(LOG_LVL_INFO, "\t%s", (char *)json_str_buf);
 }
 
-void netdev_get_ip_callback(struct netif *nif) {    
+void netdev_get_ip_callback(struct netif *nif) {
     (void)(nif);
+    LOG(LOG_LVL_INFO, "wifi get ip callback\r\n");
+    g_route_state = NETCFG_WIFI_CONNECTED;
+    if (_on_net_connected_cb) _on_net_connected_cb();
     _msg_queue_send(NETCFG_ID_WIFI_CONNECTED, 0, NULL);
 }
 
@@ -223,7 +229,7 @@ void netcfg_app_task_entry(void *params)
     while (1)
     {
         if(OS_OK == OS_QueueReceive(&_msg_queue, (void *)&_msg, OS_WAIT_FOREVER))
-        { 
+        {
             switch(_msg.id)
             {
                 case NETCFG_ID_WAIT_NET_CONFIG:
@@ -231,6 +237,7 @@ void netcfg_app_task_entry(void *params)
                     break;
                 case NETCFG_ID_GOT_NET_INFO:
                     ble_send_netcfg_state(NETCFG_GOT_NET_INFO);
+                    if (_on_netconfig_got_net_info_cb) _on_netconfig_got_net_info_cb();
                     wifi_sta_connect_route();
                     break;
                 case NETCFG_ID_WIFI_CONNECTED:
@@ -247,7 +254,6 @@ void netcfg_app_task_entry(void *params)
                 case NETCFG_ID_SUCCESSFUL:
                     ble_send_netcfg_state(NETCFG_SUCCESSFUL);
                     break;
-                
                 default:
                     break;
             }
@@ -267,12 +273,26 @@ void netconfig_task_creat(void)
 
 void wifi_connected_callback(void * arg) {
     (void)(arg);
-    if (_on_net_connected_cb) _on_net_connected_cb();
+    LOG(LOG_LVL_INFO, "wifi connected callback\r\n");
+    // note 移动到获取到IP地址(netdev_get_ip_callback)后
+    // g_route_state = NETCFG_WIFI_CONNECTED;
+    // if (_on_net_connected_cb) _on_net_connected_cb();
 }
 
 void wifi_disconnected_callback(void * arg) {
     (void)(arg);
+    LOG(LOG_LVL_INFO, "wifi disconnected callback\r\n");
+    g_route_state = NETCFG_WAIT_NET_CONFIG;
     if (_on_net_disconnected_cb) _on_net_disconnected_cb();
+}
+
+static void wifi_connect_failed_cb(void * arg)
+{
+    (void)(arg);
+    wifi_sta_connect_failed_reason_t reason = *(wifi_sta_connect_failed_reason_t*)arg;
+    LOG(LOG_LVL_INFO, "wifi connect failed callback, reason = %d\r\n", reason);
+    g_route_state = NETCFG_WAIT_NET_CONFIG;
+    if (_on_net_connect_failed_cb) _on_net_connect_failed_cb();
 }
 
 static void wifi_scan_complete_cb(void * arg)
@@ -323,7 +343,7 @@ static void wifi_init_sta_entry(void *arg)
     wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_SCAN_COMPLETE, &wifi_scan_complete_cb);
     wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_CONNECTED, &wifi_connected_callback);
     wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_DISCONNECTED, &wifi_disconnected_callback);
-//    wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_CONNECT_FAILED, &wifi_connect_failed_cb);
+    wifi_manager_reg_event_callback(WIFI_MGR_EVENT_STA_CONNECT_FAILED, &wifi_connect_failed_cb);
 #if (WIFI_USER_USE_WPA3 == 1)
     extern void ln_wpa_sae_enable(void);
     ln_wpa_sae_enable();
@@ -374,15 +394,28 @@ void network_manager_clear_config(void)
 }
 
 void network_manager_on_netconfig_start(void(* cb)(void)) { _on_netconfig_start_cb = cb; }
+void network_manager_on_netconfig_got_net_info(void (*cb)(void)) { _on_netconfig_got_net_info_cb = cb; }
 void network_manager_on_netconfig_ready(void (*cb)(void)) { _on_netconfig_ready_cb = cb; }
 void network_manager_on_netconfig_succeed(void (*cb)(void)) { _on_netconfig_succeed_cb = cb; }
 void network_manager_on_netconfig_failed(void (*cb)(void)) { _on_netconfig_failed_cb = cb; }
 void network_manager_on_net_connected(void (*cb)(void)) { _on_net_connected_cb = cb; }
 void network_manager_on_net_disconnected(void (*cb)(void)) { _on_net_disconnected_cb = cb; }
+void network_manager_on_net_connect_failed(void (*cb)(void)) { _on_net_connect_failed_cb = cb; }
 
 void netconfig_send_successful(void)
 {
     if (netcfg_mode) {
         _msg_queue_send(NETCFG_ID_SUCCESSFUL, 0, NULL);
+    }
+}
+
+bool network_manager_route_connected(void)
+{
+    if (g_route_state == NETCFG_WIFI_CONNECTED) {
+        LOG(LOG_LVL_INFO, "Router connection status: Connected\r\n");
+        return true;
+    } else {
+        LOG(LOG_LVL_INFO, "Router connection status: Not connected\r\n");
+        return false;
     }
 }

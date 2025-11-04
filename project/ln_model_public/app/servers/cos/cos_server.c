@@ -10,7 +10,7 @@
 #include "cos_adapter_record.h"
 #include "cos_plush_toy_app.h"
 
-static int  (*_on_incoming_abort)(void) = NULL;
+static bool _abort;
 
 int server_preinit(void)
 {
@@ -31,6 +31,10 @@ int server_connect(void)
 
 int server_send_start_listening(void)
 {
+    LOG(LOG_LVL_DEBUG, "server_send_start_listening abort:%d\r\n", _abort);
+    if (_abort){
+        _abort = false; return 0;
+    }
     return cos_plush_toy_app_ai_speech_start(NULL);
 }
 
@@ -47,14 +51,14 @@ int server_send_stop_listening(void)
 int server_send_abort_speaking(const char *reason)
 {
     LN_UNUSED(reason);
-    cos_adapter_player_net_music_stop();
-    if (_on_incoming_abort) _on_incoming_abort();
-    return 0;
+    _abort = true;
+    LOG(LOG_LVL_DEBUG, "server_send_abort_speaking abort:%d\r\n", _abort);
+    return cos_plush_toy_app_ai_speech_start(NULL);
 }
 
 void server_on_connected(void (*cb)(bool connected)) { cos_plush_toy_app_on_connected(cb); }
 void server_on_transmit_done(void (*cb)(bool succ)) { cos_record_on_transmit_done(cb); }
 void server_on_error(void (*cb)(const char *message)) { cos_adapter_player_on_error(cb); }
 void server_on_incoming_audio(int (*cb)(audio_container_t)) { cos_adapter_player_on_incoming_audio(cb); }
-void server_on_incoming_abort(int (*cb)(void)) { _on_incoming_abort = cb; }
+void server_on_incoming_abort(int (*cb)(void)) { cos_adapter_player_on_incoming_abort(cb); }
 void server_on_volume_changed(void (*cb)(int)) { cos_dev_on_volume_changed(cb); }

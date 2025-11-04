@@ -147,6 +147,95 @@ static void cos_dev_reboot_ctrl(char *appkey __attribute__((unused)),
     return;
 }
 
+// 保温开关 控制
+static void cos_dev_keep_warm_ctrl(char *appkey __attribute__((unused)),
+                                char *devid __attribute__((unused)),
+                                int dpid __attribute__((unused)),
+                                char *data __attribute__((unused)),
+                                int len __attribute__((unused)),
+                                int opt __attribute__((unused)))
+{
+    int on_off = dp_bytes_to_bool((const unsigned char *)data);
+    cos_dev_set_keep_warm(on_off);
+    return;
+}
+
+// 加水 控制
+static void cos_dev_add_water_ctrl(char *appkey __attribute__((unused)),
+                                char *devid __attribute__((unused)),
+                                int dpid __attribute__((unused)),
+                                char *data __attribute__((unused)),
+                                int len __attribute__((unused)),
+                                int opt __attribute__((unused)))
+{
+    int add_water_opt = dp_bytes_to_enum((const unsigned char *)data);
+    cos_dev_set_add_water(add_water_opt);
+    return;
+}
+
+// 烧水 控制
+static void cos_dev_boil_water_ctrl(char *appkey __attribute__((unused)),
+                                char *devid __attribute__((unused)),
+                                int dpid __attribute__((unused)),
+                                char *data __attribute__((unused)),
+                                int len __attribute__((unused)),
+                                int opt __attribute__((unused)))
+{
+    int on_off = dp_bytes_to_bool((const unsigned char *)data);
+    cos_dev_set_boil_water(on_off);
+    return;
+}
+
+// 制冷 控制
+static void cos_dev_cooling_water_ctrl(char *appkey __attribute__((unused)),
+                                char *devid __attribute__((unused)),
+                                int dpid __attribute__((unused)),
+                                char *data __attribute__((unused)),
+                                int len __attribute__((unused)),
+                                int opt __attribute__((unused)))
+{
+    int on_off = dp_bytes_to_bool((const unsigned char *)data);
+    cos_dev_set_cooling_water(on_off);
+    return;
+}
+
+// 水温控制
+static void cos_dev_water_temperature_ctrl(char *appkey __attribute__((unused)),
+                                char *devid __attribute__((unused)),
+                                int dpid __attribute__((unused)),
+                                char *data __attribute__((unused)),
+                                int len __attribute__((unused)),
+                                int opt __attribute__((unused)))
+{
+    int water_temperature = dp_bytes_to_int((const unsigned char *)data);
+    cos_dev_set_water_temperature(water_temperature);
+    return;
+}
+
+// 茶吧模式-开 控制
+static void cos_dev_tea_bar_mode_on_ctrl(char *appkey __attribute__((unused)),
+                                char *devid __attribute__((unused)),
+                                int dpid __attribute__((unused)),
+                                char *data __attribute__((unused)),
+                                int len __attribute__((unused)),
+                                int opt __attribute__((unused)))
+{
+    cos_dev_tea_bar_mode_on();
+    return;
+}
+
+// 茶吧模式-关 控制
+static void cos_dev_tea_bar_mode_off_ctrl(char *appkey __attribute__((unused)),
+                                char *devid __attribute__((unused)),
+                                int dpid __attribute__((unused)),
+                                char *data __attribute__((unused)),
+                                int len __attribute__((unused)),
+                                int opt __attribute__((unused)))
+{
+    cos_dev_tea_bar_mode_off();
+    return;
+}
+
 static void cos_sub_dev_ctrl_cbk(char *appkey __attribute__((unused)),
                                  char *devid __attribute__((unused)),
                                  int dpid __attribute__((unused)),
@@ -180,6 +269,14 @@ static devctrl_dps_t handles[] = {
     {DEV_ON, DEV_TYPE_INT, cos_dev_on_ctrl, NULL, NULL},
     {DEV_OFF, DEV_TYPE_INT, cos_dev_off_ctrl, NULL, NULL},
     {DEV_REBOOT, DEV_TYPE_INT, cos_dev_reboot_ctrl, NULL, NULL},
+
+    {200000001, DEV_TYPE_BOOL, cos_dev_keep_warm_ctrl, NULL, NULL},          // 保温开关
+    {200000002, DEV_TYPE_ENUM, cos_dev_add_water_ctrl, NULL, NULL},          // 加水
+    {200000003, DEV_TYPE_BOOL, cos_dev_boil_water_ctrl, NULL, NULL},         // 烧水
+    {200000004, DEV_TYPE_BOOL, cos_dev_cooling_water_ctrl, NULL, NULL},      // 制冷
+    {200000005, DEV_TYPE_INT, cos_dev_water_temperature_ctrl, NULL, NULL},   // 水温控制
+    {200000006, DEV_TYPE_STRING, cos_dev_tea_bar_mode_on_ctrl, NULL, NULL},  // 茶吧模式-开
+    {200000007, DEV_TYPE_STRING, cos_dev_tea_bar_mode_off_ctrl, NULL, NULL}, // 茶吧模式-关
 };
 
 static co_sem_t* _update_thread_run_sem = NULL;

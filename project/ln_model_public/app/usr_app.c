@@ -4,6 +4,7 @@
 #include "hal/hal_gpio.h"
 #include "hal/hal_flash.h"
 #include "drv_adc_measure.h"
+#include "smartbot_audio_res.h"
 #include "utils/power_mgmt/ln_pm.h"
 #include "utils/reboot_trace/reboot_trace.h"
 #include "ln_nvds.h"
@@ -43,6 +44,9 @@ struct config CFG =
         .format_spk = AUDIO_FORMAT_OPUS,
     },
 };
+
+static void _network_monitor_on_anomaly(void);
+static void _server_on_active(bool active);
 
 #if defined(CONFIG_SMARTBOT_FLOWCTRL_USING_IO) && CONFIG_SMARTBOT_FLOWCTRL_USING_IO
 static void smartbot_flowctrl_io_init(void)
@@ -95,14 +99,35 @@ static void _ui_button_on_netcfg_event(sbot_event_t event)
     }
 }
 
-static void _smartbot_on_wakeup(void)
+static void _smartbot_on_wakeup(uint8_t *data, uint16_t size)
 {
-    server_send_abort_speaking(NULL);
+#if defined (CONFIG_SERVER_IMPL_QINIU)
+    if (network_manager_route_connected() == false)             // note 七牛云判断是否和路由连接，因为其不能保证和云一直连接着
+#endif
+#if defined (CONFIG_SERVER_IMPL_XIAOZHI)
+    if (network_monitor_get_cur_status() == NET_DISCONNECTED)   // note 小智云判断是否和服务连接，因为其和云一直连接着
+#endif
+    {
+        LOG(LOG_LVL_INFO, "[APP] route disconnected\r\n");
+        _network_monitor_on_anomaly();
+    } else {
+        server_send_abort_speaking(NULL);
+        server_on_trigger_event(data, size);
+    }
+}
+
+static void _smartbot_on_timeout(void)
+{
+    server_disconnect();
 }
 
 static void _smartbot_on_mode_switch(void)
 {
     server_send_abort_speaking(NULL);
+#if defined (CONFIG_SERVER_IMPL_QINIU)
+    // note 七牛云在模式切换时断开连接，防止切换完成后未进入对话还在和服务器保持连接状态
+    server_disconnect();
+#endif
 }
 
 static void _smartbot_on_audio_record_start(void)
@@ -118,6 +143,11 @@ static void _smartbot_on_audio_record_data(uint8_t *data, uint16_t size)
 static void _smartbot_on_audio_record_stop(void)
 {
     server_send_stop_listening();
+}
+
+static const unsigned char *_smartbot_on_get_local_audio_data(void)
+{
+    return server_get_local_audio_data();
 }
 
 static void _audio_pipeline_on_audio_clear(void)
@@ -239,6 +269,7 @@ static void _ota_upgrade_on_check_done(void)
     server_on_active(_server_on_active);
     server_on_transmit_done(_server_on_transmit_done);
     server_on_volume_changed(_server_on_value_changed);
+    server_on_play_local(smartbot_audio_play_local);
     server_init();
 }
 
@@ -260,12 +291,22 @@ static void _network_monitor_on_anomaly(void)
 {
     LOG(LOG_LVL_INFO, "[APP] netmonitor anomaly\r\n");
     smartbot_audio_play_local(AUDIO_RES_NETANOMALY);
+    // 模式进入idle状态，确保882+8006模组进入timeout状态
+    //  -- 因为有一种情况是，网络恢复时，882+8806都还处于active状态，音频直接上传云端，上传云端会先发 hello，而收到 hello rsp 需要时间
+    //  -- 这段时间内，会因为 NET_EVENT_SEND_NG 导致网络状态变为 NET_UNSTABLE，很容易触发10次的上限，进而触发网络异常提示音
+    //  -- 但后面没多久 hello rsp 就下来，导致网络状态又变为 NET_CONNECTED，重新触发网络恢复提示音
+    _server_on_active(false);
+#if defined (CONFIG_SERVER_IMPL_QINIU)
+    // note 七牛云在网络异常时断开服务器连接释放资源
+    server_disconnect();
+#endif
 }
 
 static void _network_monitor_on_connected(void)
 {
     LOG(LOG_LVL_INFO, "[APP] netmonitor connected\r\n");
     smartbot_audio_play_local(AUDIO_RES_CONNECTED);
+    ble_app_adv_stop();
 }
 
 static void _network_monitor_on_unstable(void)
@@ -278,6 +319,12 @@ static void _network_manager_on_netconfig_start(void)
 {
     LOG(LOG_LVL_INFO, "[APP] netconfig start\r\n");
     smartbot_audio_play_local(AUDIO_RES_NETCFG);
+}
+
+static void _network_manager_on_netconfig_got_net_info(void)
+{
+    LOG(LOG_LVL_INFO, "[APP] netconfig got net info\r\n");
+    smartbot_audio_play_local(AUDIO_RES_NETCFGDONE);
 }
 
 static void _network_manager_on_netconfig_ready(void)
@@ -296,6 +343,24 @@ static void _network_manager_on_net_connected(void)
 #else
     _ota_activate_on_activated();
 #endif /* CONFIG_LICENSE_ENABLE */
+}
+
+// 上电后首次连接失败会走这里，需要触发网络异常提示音
+static void _network_manager_on_net_connect_failed(void)
+{
+    LOG(LOG_LVL_INFO, "[APP] net connect failed\r\n");
+    _network_monitor_on_anomaly();
+}
+
+static void _network_manager_on_net_disconnected(void)
+{
+    LOG(LOG_LVL_INFO, "[APP] net disconnect\r\n");
+#if defined (CONFIG_SERVER_IMPL_QINIU)
+    // note 路由器断开时七牛云的处理方式：
+    //      和小智不同的原因是小智会与服务器一直连接，在异常断开时会调用 server_on_connected(false) 上报连接断开播报异常。
+    //      而七牛在无对话期间是和服务器无连接的，故需要在与路由器断开时播报异常。
+    _network_monitor_on_anomaly();
+#endif
 }
 
 static void temp_cal_app_task_entry(void *params)
@@ -352,10 +417,12 @@ void creat_usr_app_task(void)
 #endif /* CONFIG_SMARTBOT_FLOWCTRL_USING_IO */
     smartbot_on_output(_uart_on_output);
     smartbot_on_wakeup(_smartbot_on_wakeup);
+    smartbot_on_timeout(_smartbot_on_timeout);
     smartbot_on_mode_switch(_smartbot_on_mode_switch);
     smartbot_on_audio_record_start(_smartbot_on_audio_record_start);
     smartbot_on_audio_record_data(_smartbot_on_audio_record_data);
     smartbot_on_audio_record_stop(_smartbot_on_audio_record_stop);
+    smartbot_on_get_local_audio_data(_smartbot_on_get_local_audio_data);
     smartbot_init();
 
     ui_button_on_awk_event(_ui_button_on_awk_event);
@@ -367,8 +434,11 @@ void creat_usr_app_task(void)
     network_monitor_on_unstable(_network_monitor_on_unstable);
 
     network_manager_on_netconfig_start(_network_manager_on_netconfig_start);
+    network_manager_on_netconfig_got_net_info(_network_manager_on_netconfig_got_net_info);
     network_manager_on_netconfig_ready(_network_manager_on_netconfig_ready);
     network_manager_on_net_connected(_network_manager_on_net_connected);
+    network_manager_on_net_connect_failed(_network_manager_on_net_connect_failed);
+    network_manager_on_net_disconnected(_network_manager_on_net_disconnected);
     network_manager_init();
 
     server_preinit();

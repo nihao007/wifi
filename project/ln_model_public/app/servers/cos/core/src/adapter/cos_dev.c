@@ -106,3 +106,52 @@ int cos_dev_restart(void)
     /* to do 重启 */
     return 0;
 }
+
+int cos_dev_tea_bar_mode_on(void)
+{
+    /* to do 茶吧模式-开 */
+    xdebug("tea bar mode on");
+    return 0;
+}
+
+int cos_dev_tea_bar_mode_off(void)
+{
+    /* to do 茶吧模式-关 */
+    xdebug("tea bar mode off");
+    return 0;
+}
+
+int cos_dev_set_water_temperature(int temperature)
+{
+    /* to do 设置水温度 */
+    xdebug("temperature: %d", temperature);
+    return 0;
+}
+
+int cos_dev_set_cooling_water(int on_off)
+{
+    /* to do 设置冷却水 */
+    xdebug("on_off: %d", on_off);
+    return 0;
+}
+
+int cos_dev_set_boil_water(int on_off)
+{
+    /* to do 设置烧水 */
+    xdebug("on_off: %d", on_off);
+    return 0;
+}
+
+int cos_dev_set_keep_warm(int on_off)
+{
+    /* to do 设置保温 */
+    xdebug("on_off: %d", on_off);
+    return 0;
+}
+
+int cos_dev_set_add_water(int add_water_opt)
+{
+    /* to do 设置加水 */
+    xdebug("add_water_opt: %d", add_water_opt);
+    return 0;
+}

@@ -13,7 +13,6 @@ set(PROJ_ALL_SRC
     app/audio/audio_processor_opus_bypass.c
     app/servers/server_comm.c
     app/smartbot/smartbot.c
-    app/smartbot/smartbot_audio_res.c
     app/smartbot/smartbot_modes.c
     app/smartbot/smartbot_player.c
     app/smartbot/smartbot_protocol.c
@@ -30,7 +29,22 @@ set(PROJ_ALL_SRC
 )
 
 # 选择服务器实现
+# set(SERVER_IMPL qiniu)
 set(SERVER_IMPL xiaozhi)
+
+# 根据服务器实现自动选择音频资源版本
+if(SERVER_IMPL STREQUAL "qiniu")
+    set(CONFIG_USE_AUDIO_RES_V2 ON)
+    list(APPEND PROJ_ALL_SRC app/smartbot/smartbot_audio_res_v2.c)
+    message(STATUS "Server: ${SERVER_IMPL} - Using smartbot_audio_res_v2.c")
+elseif(SERVER_IMPL STREQUAL "xiaozhi")
+    set(CONFIG_USE_AUDIO_RES_V2 OFF)
+    list(APPEND PROJ_ALL_SRC app/smartbot/smartbot_audio_res.c)
+    message(STATUS "Server: ${SERVER_IMPL} - Using smartbot_audio_res.c")
+else()
+    message(FATAL_ERROR "Unknown SERVER_IMPL: ${SERVER_IMPL}")
+endif()
+
 
 set(COMP_DHCPD_SUPPORT          ON  PARENT_SCOPE)
 set(COMP_LWIP_SUPPORT           ON  PARENT_SCOPE)
@@ -39,6 +53,9 @@ set(COMP_LWIP_SUPPORT           ON  PARENT_SCOPE)
 set(TARGET_ELF_NAME                         ${USER_PROJECT})
 set(pro_executable_target                   ${TARGET_ELF_NAME}.elf)
 add_executable(${pro_executable_target}     ${PROJ_ALL_SRC})
+if(CONFIG_USE_AUDIO_RES_V2)
+    target_compile_definitions(${pro_executable_target} PRIVATE CONFIG_USE_AUDIO_RES_V2)
+endif()
 
 message(STATUS "SERVER_IMPL: ${SERVER_IMPL}")
 string(TOUPPER ${SERVER_IMPL} SERVER_IMPL_UPPER)

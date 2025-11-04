@@ -1,6 +1,17 @@
 # CHANGELOG
 ---
 
+## lightning-v2.3.0-r1
+
+* 更新 opus tools 工具，同步最新开发包里的opus tools工具，用于882上生成opus本地音频使用
+* 支持 tools/sbot_audio_gen 工具生成本地播放文件，需要project/ln_model_public/CMakeLists.txt设置使用CONFIG_USE_AUDIO_RES_V2
+* 支持七牛云
+* 更新酷旗云的keil工程文件
+* 酷旗打断对话体验优化，酷旗打断优化，目前可以打断播放列表
+* 集成ln882h基于http的ota
+* 上传酷旗修正死机问题的库
+* cos上传mcp控制茶吧机的功能
+
 ## lightning-v2.2.0-r1
 
 * 修复其他模式激活vad后切换到随意对话模式下无法响应vad的问题

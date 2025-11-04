@@ -154,6 +154,11 @@ static inline uint32_t sbot_le2be_u32(uint32_t le)
     return ((le & 0xFF) << 24) | ((le & 0xFF00) << 8) | ((le >> 16) & 0xFF) | ((le >> 24));
 }
 
+static inline uint32_t sbot_be2le_u32(uint32_t be)
+{
+    return sbot_le2be_u32(be);
+}
+
 static inline uint16_t sbot_le2be_u16(uint16_t le)
 {
     return ((le & 0xFF) << 8) | ((le >> 8));
@@ -296,8 +301,23 @@ static void sbot_subcmd_process(sbot_frame_t *frame)
             break;
         }
         case SBOT_SUBCMD_GET_TIME_OUT:
-            if (_on_event) _on_event(SBOT_EVENT_DEACTIVATED, NULL, 0);
+        {
+            if (!_on_event) break;
+            short timeout_data_len = sizeof(int);
+            uint8_t *tmp = (uint8_t *)OS_Malloc(timeout_data_len);
+            int ret;
+            if (NULL == tmp) {
+                LOG(LOG_LVL_ERROR, "[SBOTPROTO] SmartBot timeout malloc failed\r\n");
+                break;
+            }
+
+            struct sbot_cmd_timeout_event *timeout_data = (struct sbot_cmd_timeout_event *)frame->data;
+            timeout_data->event = sbot_be2le_u32(timeout_data->event);
+            memcpy(tmp, &timeout_data->event, timeout_data_len);
+            ret = _on_event(SBOT_EVENT_DEACTIVATED, tmp, timeout_data_len);
+            if (ret) OS_Free(tmp);
             break;
+        }
         case SBOT_SUBCMD_EVENT_NOTIFY:
             if (!_on_event) break;
             struct sbot_cmd_event_notify *event_data = (struct sbot_cmd_event_notify *)frame->data;
@@ -315,8 +335,23 @@ static void sbot_subcmd_process(sbot_frame_t *frame)
             }
             break;
         case SBOT_SUBCMD_GET_OFFLINE_WAKEUP:
-            if (_on_event) _on_event(SBOT_EVENT_KEYWORDS_WAKEUP, NULL, 0);
+        {
+            if (!_on_event) break;
+            short wakeup_data_len = sizeof(int);
+            uint8_t *tmp = (uint8_t *)OS_Malloc(wakeup_data_len);
+            int ret;
+            if (NULL == tmp) {
+                LOG(LOG_LVL_ERROR, "[SBOTPROTO] SmartBot wakeup malloc failed\r\n");
+                break;
+            }
+
+            struct sbot_cmd_wakeup_event *wakeup_data = (struct sbot_cmd_wakeup_event *)frame->data;
+            wakeup_data->event = sbot_be2le_u32(wakeup_data->event);
+            memcpy(tmp, &wakeup_data->event, wakeup_data_len);
+            ret = _on_event(SBOT_EVENT_KEYWORDS_WAKEUP, tmp, wakeup_data_len);
+            if (ret) OS_Free(tmp);
             break;
+        }
         case SBOT_SUBCMD_GET_MIC_DATA:
             if (!_on_event) break;
             struct sbot_cmd_mic_data *mic_data = (struct sbot_cmd_mic_data *)frame->data;
@@ -753,7 +788,7 @@ int sbot_set_spk_config(void)
         .bit            = 16,
         .volume         = CFG.sbot.volume,
         .format         = CFG.sbot.format_spk,
-        .max_send_len   = sbot_le2be_u32(520),
+        .max_send_len   = sbot_le2be_u32(255),
     };
 
     return sbot_proto_send((uint8_t *)&req_data, sizeof(req_data));
@@ -883,7 +918,7 @@ int sbot_set_wakeup_notify(void)
         .subcmd     = SBOT_SUBCMD_OFFLINE_WAKE_NOTIFY,
         .on         = 0x01,
     };
-    
+
     return sbot_proto_send((uint8_t *)&req_data, sizeof(req_data));
 }
 

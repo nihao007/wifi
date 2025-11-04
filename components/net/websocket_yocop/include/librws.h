@@ -402,6 +402,15 @@ RWS_API(void) rws_socket_set_on_received_bin(rws_socket socket, rws_on_socket_re
 RWS_API(void) rws_socket_set_on_received_pong(rws_socket socket, rws_on_socket_recvd_pong callback);
 
 /**
+ @brief Check is socket send buffer is full.
+ @detailed Thread safe method.
+ @param socket Socket object.
+ @param send_len Length of data to send.
+ @return rws_true - send buffer is full, otherwice rws_false.
+ */
+RWS_API(rws_bool) rws_socket_is_send_buffer_full(rws_socket socket, int send_len);
+
+/**
  @brief Send bin header to connect socket.
  @detailed Thread safe method.
  @param socket Socket object.

@@ -468,6 +468,10 @@ static inline bool server_is_connected(void)
 
 int server_init(void)
 {
+    static bool _inited = false;
+    if (_inited) return 0;
+    _inited = true;
+
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_message, 24, sizeof(server_message_t)));
     LN_ASSERT(OS_OK == OS_ThreadCreate(&g_ser_task_thread
                         , "XF_Ser"

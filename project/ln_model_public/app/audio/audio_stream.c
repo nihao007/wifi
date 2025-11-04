@@ -77,6 +77,7 @@ int audio_stream_append_data(audio_info_t info, const uint8_t *data, uint32_t si
     if (wr_size < 0)
     {
         LOG_E("Push audio stream failed, %d data{%p}, size{%ld}, lb{%p}", wr_size, data, size, &lb);
+        OS_Free((void *)ctx);
         return -1;
     }
 

@@ -19,6 +19,7 @@ static volatile cos_adapter_player_play_status_t net_play_stat = PLAY_STOP;
 
 static void (*_on_error)(const char *message) = NULL;
 static int  (*_on_incoming_audio)(audio_container_t) = NULL;
+static int  (*_on_incoming_abort)(void) = NULL;
 
 /**s
  * @brief char equal case insensitive
@@ -240,10 +241,12 @@ int cos_adapter_player_net_music_start(char* url)
 
 void cos_adapter_player_net_music_stop(void)
 {
-    set_net_play_status(PLAY_STOP);
+    if (_on_incoming_abort) _on_incoming_abort();
     return;
 }
 
 void cos_adapter_player_on_incoming_audio(int (*cb)(audio_container_t)) { _on_incoming_audio = cb; }
+
+void cos_adapter_player_on_incoming_abort(int (*cb)(void)) { _on_incoming_abort = cb; }
 
 void cos_adapter_player_on_error(void (*cb)(const char *message)) { _on_error = cb; }

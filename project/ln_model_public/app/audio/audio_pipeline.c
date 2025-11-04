@@ -150,6 +150,10 @@ static void audio_pipeline_task_entry(void *params)
 
 int audio_pipeline_init(void)
 {
+    static bool _inited = false;
+    if (_inited) return 0;
+    _inited = true;
+
     audio_stream_init();
 
     /* initialize pipeline for mp3 */

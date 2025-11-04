@@ -1,4 +1,7 @@
 #include "smartbot.h"
+#include "osal.h"
+#include "log.h"
+#include "smartbot_audio_res.h"
 #include "smartbot_def.h"
 #include "smartbot_modes.h"
 #include "smartbot_player.h"
@@ -20,11 +23,12 @@ sbot_message_t;
 static OS_Thread_t task_sbot;
 static OS_Queue_t  q_message, q_audio_local;
 
-static void (*on_sbot_wakeup)(void);
+static void (*on_sbot_wakeup)(uint8_t *data, uint16_t size);
 static void (*on_sbot_mode_switch)(void);
 static void (*on_sbot_on_record_start)(void);
 static void (*on_sbot_on_record_data)(uint8_t *data, uint16_t size);
 static void (*on_sbot_on_record_stop)(void);
+static const uint8_t *(*on_sbot_on_get_local_audio_data)(void);
 
 static inline int smartbot_send_event(sbot_event_t event, uint8_t *data, uint16_t size)
 {
@@ -90,11 +94,15 @@ static void smartbot_task_entry(void *arg)
                         MODE_CALL(sbot_mode_get(), on_spk_abort);
                         __attribute__((fallthrough));
                     case SBOT_EVENT_EXTERNAL_WAKEUP:
+                    {
                         MODE_CALL(sbot_mode_get(), on_conv_start);
-                        smartbot_audio_play_local(AUDIO_RES_WAKEUP);
-                        if (on_sbot_wakeup) on_sbot_wakeup();
-                        LOG(LOG_LVL_INFO, "[SBOT] --------------------------------- wake up --------------------------------\r\n");
+                        int event_id = -1;
+                        memcpy(&event_id, message.data, message.size);
+                        // smartbot_audio_play_local(event_id); // 移动到server下做
+                        LOG(LOG_LVL_INFO, "[SBOT] --------------------------------- wake up %d --------------------------------\r\n", event_id);
+                        if (on_sbot_wakeup) on_sbot_wakeup(message.data, message.size);
                         break;
+                    }
                     case SBOT_EVENT_EXTERNAL_SHUTDOWN:
                         MODE_CALL(sbot_mode_get(), on_conv_stop);
                         LOG(LOG_LVL_INFO, "[SBOT] ---------------------------- external shutdown ---------------------------\r\n");
@@ -153,6 +161,23 @@ static void smartbot_task_entry(void *arg)
                     case SBOT_EVENT_SLAVE_SPEAK_PLAYING:
                         sbot_player_set_speaking_status(message.event == SBOT_EVENT_SLAVE_SPEAK_PLAYING);
                         break;
+                    case SBOT_EVENT_DEACTIVATED:
+                    {
+                        if (!message.data) {
+                            LOG(LOG_LVL_ERROR, "error, [%s,%d], event is null\r\n", __func__, __LINE__);
+                            return;
+                        }
+                        if (message.size != sizeof(int)) {
+                            LOG(LOG_LVL_ERROR, "error, [%s,%d], data length\r\n", __func__, __LINE__);
+                            OS_Free(message.data);
+                            return;
+                        }
+                        int event_id = -1;
+                        memcpy(&event_id, message.data, message.size);
+                        OS_Free(message.data);
+                        MODE_CALL_VAR(sbot_mode_get(), on_timeout, event_id);
+                        break;
+                    }
                     default:
                         break;
                 }
@@ -164,9 +189,9 @@ static void smartbot_task_entry(void *arg)
     }
 }
 
-static void on_mode_event(sbot_event_t event)
+static int on_mode_event(sbot_event_t event, uint8_t *data, uint16_t size)
 {
-    smartbot_send_event(event, NULL, 0);
+    return smartbot_send_event(event, data, size);
 }
 
 static void on_player_started(void)
@@ -183,6 +208,8 @@ static void on_player_stopped(void)
 
 int smartbot_init(void)
 {
+    sbot_audio_res_init(on_sbot_on_get_local_audio_data());
+
     sbot_proto_init();
     sbot_proto_on_event_register(smartbot_send_event);
 
@@ -211,16 +238,18 @@ int smartbot_init(void)
 void smartbot_on_output(int (*output)(uint8_t *, uint16_t)) { sbot_proto_output_register(output); }
 void smartbot_on_flowctrl_ready(bool (*is_io_ready)(void)) { sbot_proto_on_flowctrl_ready(is_io_ready); }
 void smartbot_on_ui_event(sbot_event_t event) { sbot_mode_on_event(event); }
-void smartbot_on_wakeup(void (*cb)(void)) { on_sbot_wakeup = cb; }
+void smartbot_on_timeout(void (*cb)(void)) { sbot_mode_register_timeout_callback(cb); }
+void smartbot_on_wakeup(void (*cb)(uint8_t *data, uint16_t size)) { on_sbot_wakeup = cb; }
 void smartbot_on_mode_switch(void (*cb)(void)) { on_sbot_mode_switch = cb; }
 void smartbot_on_audio_record_start(void (*cb)) { on_sbot_on_record_start = cb; }
 void smartbot_on_audio_record_data(void (*cb)(uint8_t *data, uint16_t size)) { on_sbot_on_record_data = cb; }
 void smartbot_on_audio_record_stop(void (*cb)) { on_sbot_on_record_stop = cb; }
+void smartbot_on_get_local_audio_data(const uint8_t *(*cb)(void)) { on_sbot_on_get_local_audio_data = cb; }
 
-int smartbot_audio_play_local(sbot_audio_res_id_t id)
+int smartbot_audio_play_local(int id)
 {
     sbot_audio_res_t *res = sbot_audio_res_get(id);
-    if (NULL == res) RETURN_LOG(LOG_LVL_ERROR, -1, "[SBOT] SmartBot audio get local res %d failed, NULL pointer\r\n", id);
+    if (NULL == res) RETURN_LOG(LOG_LVL_WARN, -1, "[SBOT] SmartBot audio get local res %d, NULL pointer\r\n", id);
     LOG(LOG_LVL_INFO, "[SBOT] SmartBot audio play local res %d\r\n", id);
     if (OS_OK != OS_QueueSend(&q_audio_local, (const void *)&res, 0)) RETURN_LOG(LOG_LVL_ERROR, -1, "[SBOT] SmartBot push local res failed, queue full\r\n");
     smartbot_send_event(SBOT_EVENT_AUDIO_OUTPUT_LOCAL, NULL, 0);
@@ -264,7 +293,7 @@ void smartbot_restart(void)
 
 void smartbot_set_idle(void)
 {
-    sbot_set_deactivate();
+    MODE_CALL(sbot_mode_get(), on_set_idle);
 }
 
 void smartbot_load_mode(void)

@@ -149,6 +149,17 @@ rws_bool rws_socket_send_bin_finish(rws_socket socket, const char *bin, size_t l
 // 	return;
 // }
 
+rws_bool rws_socket_is_send_buffer_full(rws_socket socket, int send_len)
+{
+    rws_bool r = rws_true;
+    if (socket) {
+        rws_mutex_lock(socket->send_mutex);
+        r = rws_socket_send_mem_used_out(socket, send_len);
+        rws_mutex_unlock(socket->send_mutex);
+    }
+    return r;
+}
+
 #define STRING_I(s) #s
 #define TO_STRING(s) STRING_I(s)
 
@@ -199,7 +210,7 @@ void rws_socket_delete(rws_socket s)
 
 #ifdef WEBSOCKET_SSL_ENABLE
     if(s->ssl) {
-        // avoid mbedtls_net_free close socket again 
+        // avoid mbedtls_net_free close socket again
         if (s->socket == RWS_INVALID_SOCKET) {
             s->ssl->net_ctx.fd = -1;
         }

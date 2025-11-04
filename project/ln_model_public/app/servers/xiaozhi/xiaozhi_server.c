@@ -1,3 +1,5 @@
+#include <stdbool.h>
+#include "freertos_timer.h"
 #include "servers/server_interface.h"
 #include "osal/osal.h"
 #include "utils/debug/log.h"
@@ -34,6 +36,8 @@
 
 #define SERVER_REDIRECT_TO_LOCAL    (0)
 
+#define ENABLE_SKIP_FRAMES_AT_DIALOG_START   (1)     // 是否启用对话开始跳过开始几帧数据的机制
+
 #if SERVER_REDIRECT_TO_LOCAL
     #define SERVER_LOCAL_URL        "192.168.1.109"
     #define SERVER_LOCAL_PORT       (8999)
@@ -42,7 +46,7 @@
 typedef struct
 {
     char     session_id[10];
-    
+
     char     udp_ser[18];
     uint16_t udp_port;
     char     udp_enc[16];
@@ -147,11 +151,19 @@ static xiaozhi_context_t g_xz_ctx = {0};
 static OS_Queue_t q_message, q_tx;
 static OS_Timer_t t_network;
 
+#if defined (ENABLE_SKIP_FRAMES_AT_DIALOG_START) && ENABLE_SKIP_FRAMES_AT_DIALOG_START
+#define SKIP_FRAMES_AT_DIALOG_START_NUM     (2)                     // 对话开始时跳过的帧数
+#define SERVER_DIALOG_TIMEOUT               (1000)                  // 对话超时时间，每次云端播放结束后达到此时间认为下次下发的音频是新的对话开始
+static OS_Timer_t t_session_tmo;
+static char g_skip_audio_data = SKIP_FRAMES_AT_DIALOG_START_NUM;    // 跳过前几帧音频数据，避免杂音，测试无法完全避免
+#endif
+
 static void (*_on_connected)(bool connected) = NULL;
 static void (*_on_active)(bool active) = NULL;
 static void (*_on_transmit_done)(bool succ) = NULL;
 static void (*_on_network_error)(const char *message) = NULL;
 static int  (*_on_incoming_audio)(audio_container_t) = NULL;
+static int  (*_on_incoming_abort)(void) = NULL;
 
 static int server_message_send(server_event_t event, uint8_t *data, uint16_t size)
 {
@@ -204,6 +216,8 @@ static int opus_packet_decrypt(aes_param_t *aes, audio_param_t *audio, uint8_t *
     if (sequence != audio->remote_seq + 1) {
         LOG(LOG_LVL_INFO, "RecvOPUS with wrong seq: %ld, expected: %ld\r\n", sequence, audio->remote_seq + 1);
         if (_on_transmit_done) _on_transmit_done(false);
+    } else {
+        if (_on_transmit_done) _on_transmit_done(true);
     }
     audio->remote_seq = sequence;
 
@@ -211,7 +225,7 @@ static int opus_packet_decrypt(aes_param_t *aes, audio_param_t *audio, uint8_t *
     size_t nc_off = 0;
     uint8_t stream_block[16] = {0};
 
-    uint8_t *nonce_cnt = data_in; //first 16 bytes [12bytes nonce][4bytes counter][raw_data]    
+    uint8_t *nonce_cnt = data_in; //first 16 bytes [12bytes nonce][4bytes counter][raw_data]
     int ret = mbedtls_aes_crypt_ctr(&aes->aes_ctx, decrypted_size, &nc_off, nonce_cnt, stream_block, (uint8_t*)&data_in[16], buf_out);
     if (ret != 0) {
         LOG(LOG_LVL_INFO, "Failed to decrypt audio data, ret: %d\r\n", ret);
@@ -267,7 +281,7 @@ static int send_json_listen_start(char *session_id, const char *mode)
     const int json_len = 84;
     char *json_str = OS_Malloc(json_len);
     if (!json_str) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
-    snprintf(json_str, json_len, LISTEN_START_STR, session_id, mode);    
+    snprintf(json_str, json_len, LISTEN_START_STR, session_id, mode);
     return mqtt_send_async(json_str, strlen(json_str));
 }
 
@@ -277,7 +291,7 @@ static int send_json_listen_stop(char *session_id)
     const int json_len = 64;
     char *json_str = OS_Malloc(json_len);
     if (!json_str) RETURN_LOG(LOG_LVL_ERROR, -1, "[%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
-    snprintf(json_str, json_len, LISTEN_STOP_STR, session_id);    
+    snprintf(json_str, json_len, LISTEN_STOP_STR, session_id);
     return mqtt_send_async(json_str, strlen(json_str));
 }
 
@@ -314,7 +328,7 @@ static int parse_json_hello_rsp(const char *json_str)
     hello_rsp_t *hello_rsp = &g_xz_ctx.hello_rsp;
     memset(hello_rsp, 0, sizeof(hello_rsp_t));
     cJSON *transport, *session_id, *udp_params, *audio_params;
-    
+
     cJSON *type = cJSON_GetObjectItem(json, "type");
     if (!type || !cJSON_IsString(type) || strcmp(type->valuestring, "hello") != 0) {
         goto __exit_err;
@@ -409,7 +423,7 @@ static int parse_json_iot(const char *json_str)
     if (!session_id || !cJSON_IsString(session_id) || strcmp(session_id->valuestring, curr_session_id) != 0) {
         goto __exit_err;
     }
-    
+
     descriptors = cJSON_GetObjectItem(json, "descriptors");
     states      = cJSON_GetObjectItem(json, "states");
     if (descriptors && cJSON_IsString(descriptors)) {
@@ -472,7 +486,7 @@ void mqtt_incoming_pub_callback(char* topic, uint16_t topic_len, char* message, 
     if (message_str) {
         strncpy(message_str, message, message_len);
         message_str[message_len] = '\0';
-        
+
         LOG(LOG_LVL_INFO, "[XZ-RECV] %s\r\n", message_str);
         OS_Free(message_str);
     }
@@ -508,7 +522,7 @@ static void audio_udp_init(udp_param_t *udp, hello_rsp_t *hello_rsp)
     udp->_from.sin_family      = AF_INET;
     udp->_from.sin_port        = htons(hello_rsp->udp_port);
     udp->_from.sin_addr.s_addr = htonl(INADDR_ANY);
-    
+
     memset(&udp->_to, 0, sizeof(struct sockaddr));
     udp->_to.sin_family      = AF_INET;
     udp->_to.sin_port        = htons(hello_rsp->udp_port);
@@ -560,11 +574,11 @@ static void audio_send(const uint8_t *buf, uint16_t len)
 #define _40MS_BYTES  80
     uint16_t _40ms_cnt = len / _40MS_BYTES; //40ms=> 80byte
     uint8_t  remainder = len % _40MS_BYTES;
-    
+
     for(uint16_t i = 0; i < _40ms_cnt; i++) {
         audio_40ms_80byte_send((buf + i*80), _40MS_BYTES);
     }
-    
+
     if (remainder > 0) {
         audio_40ms_80byte_send((buf + _40ms_cnt*80), remainder);
     }
@@ -604,6 +618,15 @@ static void server_on_network_timeout_callback(void *params)
         server_message_send(SERVER_EVENT_SESSION_CREATE_TIMEOUT, NULL, 0);
     }
 }
+
+#if defined (ENABLE_SKIP_FRAMES_AT_DIALOG_START) && ENABLE_SKIP_FRAMES_AT_DIALOG_START
+static void server_on_session_timeout_callback(void *params)
+{
+    (void)(params);
+    LOG(LOG_LVL_INFO, "[XZ] Session timeout, Reset skip num.\r\n");
+    g_skip_audio_data = SKIP_FRAMES_AT_DIALOG_START_NUM;
+}
+#endif
 
 static inline bool server_is_connected(void)
 {
@@ -718,6 +741,9 @@ static void udp_rx_task_entry(void *params)
             int rcv_size = recvfrom(xz->udp.socket, udp_recv, UDP_RECV_BUF_SIZE, 0, (struct sockaddr*)&xz->udp._from, &addr_len);
             if(rcv_size > 0)
             {
+#if defined (ENABLE_SKIP_FRAMES_AT_DIALOG_START) && ENABLE_SKIP_FRAMES_AT_DIALOG_START
+                OS_TimerStart(&t_session_tmo);
+#endif
                 // LOG(LOG_LVL_INFO, "udp recv %d bytes.\r\n", rcv_size);
                 memset(temp_out, 0, sizeof(temp_out));
 #if SERVER_REDIRECT_TO_LOCAL
@@ -726,6 +752,13 @@ static void udp_rx_task_entry(void *params)
                 memcpy(temp_out, udp_recv, rcv_size);
 #else
                 opus_packet_decrypt(&xz->aes, &xz->audio, udp_recv, rcv_size, temp_out);
+#endif
+#if defined (ENABLE_SKIP_FRAMES_AT_DIALOG_START) && ENABLE_SKIP_FRAMES_AT_DIALOG_START
+                if (g_skip_audio_data > 0) {
+                    g_skip_audio_data--;
+                    LOG(LOG_LVL_INFO, "[XZ] Skip audio frame, remain num:%d\r\n", g_skip_audio_data);
+                    continue;
+                }
 #endif
                 audio_container_t container =
                 {
@@ -757,6 +790,9 @@ int server_init(void)
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_message, 24, sizeof(server_message_t)));
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_tx, 16, sizeof(tx_packet_t)));
     LN_ASSERT(OS_OK == OS_TimerCreate(&t_network, OS_TIMER_ONCE, server_on_network_timeout_callback, NULL, SERVER_NETWORK_TIMEOUT));
+#if defined (ENABLE_SKIP_FRAMES_AT_DIALOG_START) && ENABLE_SKIP_FRAMES_AT_DIALOG_START
+    LN_ASSERT(OS_OK == OS_TimerCreate(&t_session_tmo, OS_TIMER_ONCE, server_on_session_timeout_callback, NULL, SERVER_DIALOG_TIMEOUT));
+#endif
 
     LN_ASSERT(OS_OK == OS_ThreadCreate(&g_ser_task_thread
                         , "XZ_Ser"
@@ -821,6 +857,7 @@ int server_send_stop_listening(void)
 int server_send_abort_speaking(const char *reason)
 {
     if (!server_is_connected()) server_connect();
+    if (_on_incoming_abort) _on_incoming_abort();
     return send_json_abort_speaking(g_xz_ctx.hello_rsp.session_id, reason);
 }
 
@@ -829,4 +866,5 @@ void server_on_active(void (*cb)(bool active)) { _on_active = cb; }
 void server_on_transmit_done(void (*cb)(bool succ)) { _on_transmit_done = cb; }
 void server_on_error(void (*cb)(const char *message)) { _on_network_error = cb; }
 void server_on_incoming_audio(int (*cb)(audio_container_t)) { _on_incoming_audio = cb;}
+void server_on_incoming_abort(int (*cb)(void)) { _on_incoming_abort = cb; }
 void server_on_volume_changed(void (*cb)(int)) { mcp_tools_on_volume_changed(cb); }

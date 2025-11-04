@@ -56,9 +56,10 @@ void cos_adapter_record_exit(void)
 
 int cos_adapter_record_rec_data_read(void *data, unsigned int len)
 {
-    uint32_t tick_start = OS_GetTicks(), tick_end = tick_start + OS_SecsToTicks(1);
+    uint32_t tick_start = OS_GetTicks(), tick_end = tick_start + OS_SecsToTicks(5);
     unsigned int read_len = 0;
     rec_node_t *node = NULL;
+    static bool already_fin = false;
 
     LN_ASSERT(data);
 
@@ -68,6 +69,11 @@ int cos_adapter_record_rec_data_read(void *data, unsigned int len)
     {
         if (list_isempty(&rec_list_head))
         {
+            if (already_fin)
+            {
+                already_fin = false;
+                break;
+            }
             co_msleep(40);
             continue;
         }
@@ -86,11 +92,9 @@ int cos_adapter_record_rec_data_read(void *data, unsigned int len)
                 break;
             case REC_FIN:
                 /* only fin node in the list, remove fin and exit */
-                if (!read_len)
-                {
-                    _remove_node(node);
-                    goto __EXIT;
-                }
+                _remove_node(node);
+                read_len = len;
+                already_fin = true;
                 break;
             default:
                 xerror("Node type not supported: %d", node->type);
@@ -98,10 +102,6 @@ int cos_adapter_record_rec_data_read(void *data, unsigned int len)
         }
     }
 
-    /* data not enough, do zero padding, remain the fin node in the list */
-    if (read_len > 0) read_len = len;
-
-__EXIT:
     xdebug("Successfully read %d bytes of data", read_len);
 
     return read_len;

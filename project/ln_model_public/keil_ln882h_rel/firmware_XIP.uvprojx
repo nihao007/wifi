@@ -10,13 +10,13 @@
       <TargetName>firmware_ln882h</TargetName>
       <ToolsetNumber>0x4</ToolsetNumber>
       <ToolsetName>ARM-ADS</ToolsetName>
-      <pCCUsed>5060960::V5.06 update 7 (build 960)::.\ARMCC</pCCUsed>
+      <pCCUsed>5060750::V5.06 update 6 (build 750)::ARMCC</pCCUsed>
       <uAC6>0</uAC6>
       <TargetOption>
         <TargetCommonOption>
           <Device>ARMCM4_FP</Device>
           <Vendor>ARM</Vendor>
-          <PackID>ARM.CMSIS.5.8.0</PackID>
+          <PackID>ARM.CMSIS.5.2.0</PackID>
           <PackURL>http://www.keil.com/pack/</PackURL>
           <Cpu>IROM(0x00000000,0x00040000) IRAM(0x20000000,0x00020000) CPUTYPE("Cortex-M4") FPU2 CLOCK(12000000) ESEL ELITTLE</Cpu>
           <FlashUtilSpec></FlashUtilSpec>
@@ -73,7 +73,7 @@
             <RunUserProg1>1</RunUserProg1>
             <RunUserProg2>1</RunUserProg2>
             <UserProg1Name>python    ..\..\..\tools\python_scripts\sdk_env_check.py</UserProg1Name>
-            <UserProg2Name>python3 ..\..\..\tools\python_scripts\before_build_keil.py  -p  ..\cfg\flash_partition_cfg.json -o  ..\cfg\flash_partition_table.h</UserProg2Name>
+            <UserProg2Name>python ..\..\..\tools\python_scripts\before_build_keil.py  -p  ..\cfg\flash_partition_cfg.json -o  ..\cfg\flash_partition_table.h</UserProg2Name>
             <UserProg1Dos16Mode>0</UserProg1Dos16Mode>
             <UserProg2Dos16Mode>0</UserProg2Dos16Mode>
             <nStopB1X>0</nStopB1X>
@@ -82,7 +82,7 @@
           <AfterMake>
             <RunUserProg1>1</RunUserProg1>
             <RunUserProg2>0</RunUserProg2>
-            <UserProg1Name>python3  ..\..\..\tools\python_scripts\after_build_keil.py  -k firmware_XIP.uvprojx   -o flashimage.bin</UserProg1Name>
+            <UserProg1Name>python  ..\..\..\tools\python_scripts\after_build_keil.py  -k firmware_XIP.uvprojx   -o flashimage.bin</UserProg1Name>
             <UserProg2Name></UserProg2Name>
             <UserProg1Dos16Mode>0</UserProg1Dos16Mode>
             <UserProg2Dos16Mode>0</UserProg2Dos16Mode>
@@ -184,8 +184,6 @@
             <hadXRAM>0</hadXRAM>
             <uocXRam>0</uocXRam>
             <RvdsVP>2</RvdsVP>
-            <RvdsMve>0</RvdsMve>
-            <RvdsCdeCp>0</RvdsCdeCp>
             <hadIRAM2>0</hadIRAM2>
             <hadIROM2>0</hadIROM2>
             <StupSel>8</StupSel>
@@ -326,7 +324,6 @@
             <uThumb>0</uThumb>
             <uSurpInc>0</uSurpInc>
             <uC99>1</uC99>
-            <uGnu>0</uGnu>
             <useXO>0</useXO>
             <v6Lang>1</v6Lang>
             <v6LangP>1</v6LangP>
@@ -339,7 +336,7 @@
               <MiscControls>--gnu --diag_suppress=550,177,1</MiscControls>
               <Define>LN882H,ARM_MATH_CM4, MBEDTLS_CONFIG_FILE=&lt;mbedtls_config.h&gt;</Define>
               <Undefine></Undefine>
-              <IncludePath>..\..\..\components\ble\app;..\..\..\components\ble\ble_api\common;..\..\..\components\ble\ble_api\gap_gatt\api;..\..\..\components\ble\ble_lib_import;..\..\..\components\ble\mac\ble\hl\api;..\..\..\components\ble\mac\ble\hl\inc;..\..\..\components\ble\mac\ble\ll\api;..\..\..\components\ble\mac\ble\ll\import;..\..\..\components\ble\mac\ble\ll\src;..\..\..\components\ble\mac\ble\ll\src\llm;..\..\..\components\ble\mac\ble\profiles\netcfg\api;..\..\..\components\ble\mac\em\api;..\..\..\components\ble\mac\hci\api;..\..\..\components\ble\mac\sch\api;..\..\..\components\ble\mac\sch\import;..\..\..\components\ble\modules\aes\api;..\..\..\components\ble\modules\common\api;..\..\..\components\ble\modules\dbg\api;..\..\..\components\ble\modules\ecc_p256\api;..\..\..\components\ble\modules\h4tl\api;..\..\..\components\ble\modules\ke\api;..\..\..\components\ble\modules\lib_ver\api;..\..\..\components\ble\modules\nvds\api;..\..\..\components\ble\modules\rf\api;..\..\..\components\ble\modules\rwip\api;..\..\..\components\net\lwip-2.1.3\src\include;..\..\..\components\net\lwip-2.1.3\src\port\ln_osal\include;..\cfg;..\bsp;..\app;..\..\..\components\fs\nvds;..\..\..\components\fs\partition_mgr;..\..\..\components\fs\kv\kv_port;..\..\..\components\fs\kv\kv;..\..\..\components\serial;..\..\..\components\net\dhcpd;..\..\..\components\net\iperf;..\..\..\components\net\ping;..\..\..\components\kernel;..\..\..\components\kernel\FreeRTOS\Source\include;..\..\..\components\kernel\FreeRTOS_Adapter;..\..\..\components\kernel\FreeRTOS\Source\portable\RVDS\ARM_CM4F;..\..\..\components;..\..\..\components\utils;..\..\..\components\utils\debug\runtime;..\..\..\components\utils\debug\reboot_trace;..\..\..\mcu\driver_ln882h;..\..\..\mcu\driver_ln882h\reg;..\..\..\mcu\driver_ln882h\hal;..\..\..\mcu\CMSIS_5.3.0;..\..\..\mcu\ln882h;..\..\..\components\ln_at;..\..\..\components\ln_at\adapter;..\..\..\components\ln_at\cmd;..\..\..\components\ln_at\parser;..\..\..\components\ln_at\transfer;..\..\..\components\ln_at_cmd\system;..\..\..\components\wifi\wifi_lib_export;..\..\..\components\wifi\wifi_lib_import;..\..\..\components\wifi\wifi_manager;..\..\..\components\utils\linux_compat;..\..\..\components\net\mbedtls\include;..\..\..\components\net\mbedtls\port_ln\include;..\..\..\components\aws\aws-iot-device-sdk-embedded-C\libraries\standard\coreMQTT\source\include;..\..\..\components\aws\aws-iot-device-sdk-embedded-C\libraries\standard\coreMQTT\source\interface;..\..\..\components\aws\aws-iot-device-sdk-embedded-C\libraries\standard\backoffAlgorithm\source\include;..\..\..\components\aws\aws_port\logging-stack;..\..\..\components\aws\aws_port\posix_compat;..\..\..\components\aws\aws_port\transport;..\mqtt_client;..\modules\cJSON-1.7.18;..\app\ble_usr_app;..\..\..\components\ble\ble_profiles\prf_common;..\..\..\components\ble;..\..\..\components\ble\ble_arch;..\..\..\components\ble\ble_app\ble_common;..\..\..\components\ble\ble_app\ble_connection_manager;..\..\..\components\ble\ble_app\ble_device_manager;..\..\..\components\ble\ble_app\ble_gap\gap_advertising;..\..\..\components\ble\ble_app\ble_gap\gap_misc;..\..\..\components\ble\ble_app\ble_gap\gap_scan;..\..\..\components\ble\ble_app\ble_gatt\gatt_client;..\..\..\components\ble\ble_app\ble_gatt\gatt_common;..\..\..\components\ble\ble_app\ble_gatt\gatt_server;..\..\..\components\ble\ble_app\ble_event;..\..\..\components\ble\ble_app\ble_smp;..\..\..\components\ble\ble_app\ble_import;..\..\..\components\ble\ble_app\ble_store;..\..\..\components\ble\ble_app\ble_test;..\..\..\components\ble\ble_profiles\bas\basc\api;..\..\..\components\ble\ble_profiles\bas\bass\api;..\..\..\components\net\httpsclient\inc;..\..\..\components\fota\ota_agent;..\..\..\components\kernel\osal;..\..\..\components\utils\debug;..\..\..\components\utils\setting;..\app\button;..\app\ui;..\app\audio;..\app\smartbot;..\app\network;..\app\servers;..\app\servers\cos\api\inc\co;..\app\servers\cos\api\inc\coapi;..\app\servers\cos\core\inc\adapter;..\app\servers\cos\core\inc\dps;..\app\servers\cos\core\inc\main;..\app\servers\cos\core\inc\service;..\app\servers\cos\core\inc\skills;..\app\servers\cos\core\inc\speech;..\app\servers\cos\app;..\modules\MultiButton;..\app\servers\cos\app\smartbot;..\app\ota</IncludePath>
+              <IncludePath>..\..\..\components\ble\app;..\..\..\components\ble\ble_api\common;..\..\..\components\ble\ble_api\gap_gatt\api;..\..\..\components\ble\ble_lib_import;..\..\..\components\ble\mac\ble\hl\api;..\..\..\components\ble\mac\ble\hl\inc;..\..\..\components\ble\mac\ble\ll\api;..\..\..\components\ble\mac\ble\ll\import;..\..\..\components\ble\mac\ble\ll\src;..\..\..\components\ble\mac\ble\ll\src\llm;..\..\..\components\ble\mac\ble\profiles\netcfg\api;..\..\..\components\ble\mac\em\api;..\..\..\components\ble\mac\hci\api;..\..\..\components\ble\mac\sch\api;..\..\..\components\ble\mac\sch\import;..\..\..\components\ble\modules\aes\api;..\..\..\components\ble\modules\common\api;..\..\..\components\ble\modules\dbg\api;..\..\..\components\ble\modules\ecc_p256\api;..\..\..\components\ble\modules\h4tl\api;..\..\..\components\ble\modules\ke\api;..\..\..\components\ble\modules\lib_ver\api;..\..\..\components\ble\modules\nvds\api;..\..\..\components\ble\modules\rf\api;..\..\..\components\ble\modules\rwip\api;..\..\..\components\net\lwip-2.1.3\src\include;..\..\..\components\net\lwip-2.1.3\src\port\ln_osal\include;..\cfg;..\bsp;..\app;..\..\..\components\fs\nvds;..\..\..\components\fs\partition_mgr;..\..\..\components\fs\kv\kv_port;..\..\..\components\fs\kv\kv;..\..\..\components\serial;..\..\..\components\net\dhcpd;..\..\..\components\net\iperf;..\..\..\components\net\ping;..\..\..\components\kernel;..\..\..\components\kernel\FreeRTOS\Source\include;..\..\..\components\kernel\FreeRTOS_Adapter;..\..\..\components\kernel\FreeRTOS\Source\portable\RVDS\ARM_CM4F;..\..\..\components;..\..\..\components\utils;..\..\..\components\utils\debug\runtime;..\..\..\components\utils\debug\reboot_trace;..\..\..\mcu\driver_ln882h;..\..\..\mcu\driver_ln882h\reg;..\..\..\mcu\driver_ln882h\hal;..\..\..\mcu\CMSIS_5.3.0;..\..\..\mcu\ln882h;..\..\..\components\ln_at;..\..\..\components\ln_at\adapter;..\..\..\components\ln_at\cmd;..\..\..\components\ln_at\parser;..\..\..\components\ln_at\transfer;..\..\..\components\ln_at_cmd\system;..\..\..\components\wifi\wifi_lib_export;..\..\..\components\wifi\wifi_lib_import;..\..\..\components\wifi\wifi_manager;..\..\..\components\utils\linux_compat;..\..\..\components\net\mbedtls\include;..\..\..\components\net\mbedtls\port_ln\include;..\..\..\components\aws\aws-iot-device-sdk-embedded-C\libraries\standard\coreMQTT\source\include;..\..\..\components\aws\aws-iot-device-sdk-embedded-C\libraries\standard\coreMQTT\source\interface;..\..\..\components\aws\aws-iot-device-sdk-embedded-C\libraries\standard\backoffAlgorithm\source\include;..\..\..\components\aws\aws_port\logging-stack;..\..\..\components\aws\aws_port\posix_compat;..\..\..\components\aws\aws_port\transport;..\mqtt_client;..\modules\cJSON-1.7.18;..\app\ble_usr_app;..\..\..\components\ble\ble_profiles\prf_common;..\..\..\components\ble;..\..\..\components\ble\ble_arch;..\..\..\components\ble\ble_app\ble_common;..\..\..\components\ble\ble_app\ble_connection_manager;..\..\..\components\ble\ble_app\ble_device_manager;..\..\..\components\ble\ble_app\ble_gap\gap_advertising;..\..\..\components\ble\ble_app\ble_gap\gap_misc;..\..\..\components\ble\ble_app\ble_gap\gap_scan;..\..\..\components\ble\ble_app\ble_gatt\gatt_client;..\..\..\components\ble\ble_app\ble_gatt\gatt_common;..\..\..\components\ble\ble_app\ble_gatt\gatt_server;..\..\..\components\ble\ble_app\ble_event;..\..\..\components\ble\ble_app\ble_smp;..\..\..\components\ble\ble_app\ble_import;..\..\..\components\ble\ble_app\ble_store;..\..\..\components\ble\ble_app\ble_test;..\..\..\components\ble\ble_profiles\bas\basc\api;..\..\..\components\ble\ble_profiles\bas\bass\api;..\..\..\components\net\httpsclient\inc;..\..\..\components\fota\ota_agent;..\..\..\components\kernel\osal;..\..\..\components\utils\debug;..\..\..\components\utils\setting;..\app\button;..\app\ui;..\app\audio;..\app\smartbot;..\app\network;..\app\servers;..\app\servers\cos\api\inc\co;..\app\servers\cos\api\inc\coapi;..\app\servers\cos\core\inc\adapter;..\app\servers\cos\core\inc\dps;..\app\servers\cos\core\inc\main;..\app\servers\cos\core\inc\service;..\app\servers\cos\core\inc\skills;..\app\servers\cos\core\inc\speech;..\app\servers\cos\app;..\modules\MultiButton;..\app\servers\cos\app\smartbot;..\app\ota;..\..\..\components\utils\ringbuffer;..\modules\gx_fornax_boot\include;..\..\..\components\codec\helix\pub;..\..\..\components\utils\linearbuffer\inc</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -352,7 +349,7 @@
             <NoWarn>0</NoWarn>
             <uSurpInc>0</uSurpInc>
             <useXO>0</useXO>
-            <ClangAsOpt>4</ClangAsOpt>
+            <uClangAs>0</uClangAs>
             <VariousControls>
               <MiscControls></MiscControls>
               <Define></Define>
@@ -639,14 +636,34 @@
           <GroupName>app/audio</GroupName>
           <Files>
             <File>
-              <FileName>audio_buffer.c</FileName>
+              <FileName>audio_pipeline.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\app\audio\audio_buffer.c</FilePath>
+              <FilePath>..\app\audio\audio_pipeline.c</FilePath>
             </File>
             <File>
-              <FileName>audio_res.c</FileName>
+              <FileName>audio_processor_mp3_dec.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\app\audio\audio_res.c</FilePath>
+              <FilePath>..\app\audio\audio_processor_mp3_dec.c</FilePath>
+            </File>
+            <File>
+              <FileName>audio_processor_opus_bypass.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\app\audio\audio_processor_opus_bypass.c</FilePath>
+            </File>
+            <File>
+              <FileName>audio_processor_pcm_mixer.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\app\audio\audio_processor_pcm_mixer.c</FilePath>
+            </File>
+            <File>
+              <FileName>audio_processor_pcm_resample.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\app\audio\audio_processor_pcm_resample.c</FilePath>
+            </File>
+            <File>
+              <FileName>audio_stream.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\app\audio\audio_stream.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -687,6 +704,11 @@
               <FileName>smartbot_protocol.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\app\smartbot\smartbot_protocol.c</FilePath>
+            </File>
+            <File>
+              <FileName>smartbot_audio_res.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\app\smartbot\smartbot_audio_res.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -1097,6 +1119,21 @@
               <FileName>ui_button.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\app\ui\ui_button.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>app/ota</GroupName>
+          <Files>
+            <File>
+              <FileName>ota_gx8006.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\app\ota\ota_gx8006.c</FilePath>
+            </File>
+            <File>
+              <FileName>ota_upgrade.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\app\ota\ota_upgrade.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -1673,7 +1710,6 @@
                     <uThumb>2</uThumb>
                     <uSurpInc>2</uSurpInc>
                     <uC99>2</uC99>
-                    <uGnu>2</uGnu>
                     <useXO>2</useXO>
                     <v6Lang>0</v6Lang>
                     <v6LangP>0</v6LangP>
@@ -2351,6 +2387,146 @@
               <FileName>ota_image.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\..\components\fota\ota_agent\ota_image.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>modules/gx_fornax_boot/porting</GroupName>
+          <Files>
+            <File>
+              <FileName>porting_common.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\modules\gx_fornax_boot\porting\porting_common.c</FilePath>
+            </File>
+            <File>
+              <FileName>porting_uart.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\modules\gx_fornax_boot\porting\porting_uart.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>modules/gx_fornax_boot</GroupName>
+          <Files>
+            <File>
+              <FileName>protocol.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\modules\gx_fornax_boot\protocol.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>modules/gx_fornax_boot/bootfile</GroupName>
+          <Files>
+            <File>
+              <FileName>fornax_nre.boot.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\modules\gx_fornax_boot\bootfile\fornax_nre.boot.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>modules/gx_fornax_boot/common</GroupName>
+          <Files>
+            <File>
+              <FileName>crc.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\modules\gx_fornax_boot\common\crc.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>components/codec/helix</GroupName>
+          <Files>
+            <File>
+              <FileName>mp3dec.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\mp3dec.c</FilePath>
+            </File>
+            <File>
+              <FileName>mp3tabs.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\mp3tabs.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>components/codec/helix/real</GroupName>
+          <Files>
+            <File>
+              <FileName>bitstream.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\real\bitstream.c</FilePath>
+            </File>
+            <File>
+              <FileName>buffers.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\real\buffers.c</FilePath>
+            </File>
+            <File>
+              <FileName>dct32.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\real\dct32.c</FilePath>
+            </File>
+            <File>
+              <FileName>dequant.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\real\dequant.c</FilePath>
+            </File>
+            <File>
+              <FileName>dqchan.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\real\dqchan.c</FilePath>
+            </File>
+            <File>
+              <FileName>huffman.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\real\huffman.c</FilePath>
+            </File>
+            <File>
+              <FileName>hufftabs.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\real\hufftabs.c</FilePath>
+            </File>
+            <File>
+              <FileName>imdct.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\real\imdct.c</FilePath>
+            </File>
+            <File>
+              <FileName>polyphase.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\real\polyphase.c</FilePath>
+            </File>
+            <File>
+              <FileName>scalfact.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\real\scalfact.c</FilePath>
+            </File>
+            <File>
+              <FileName>stproc.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\real\stproc.c</FilePath>
+            </File>
+            <File>
+              <FileName>subband.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\real\subband.c</FilePath>
+            </File>
+            <File>
+              <FileName>trigtabs.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\codec\helix\real\trigtabs.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>components/utils/linearbuffer/src</GroupName>
+          <Files>
+            <File>
+              <FileName>linearbuffer.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\components\utils\linearbuffer\src\linearbuffer.c</FilePath>
             </File>
           </Files>
         </Group>

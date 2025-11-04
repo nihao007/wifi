@@ -101,6 +101,21 @@ int cos_dev_ota_cancle(void);
 
 int cos_dev_restart(void);
 
+int cos_dev_tea_bar_mode_on(void);
+
+int cos_dev_tea_bar_mode_off(void);
+
+int cos_dev_set_water_temperature(int temperature);
+
+int cos_dev_set_cooling_water(int on_off);
+
+int cos_dev_set_boil_water(int on_off);
+
+int cos_dev_set_keep_warm(int on_off);
+
+int cos_dev_set_add_water(int add_water_opt);
+
+
 /******************************************************************/
 /*************************** END **********************************/
 /******************************************************************/

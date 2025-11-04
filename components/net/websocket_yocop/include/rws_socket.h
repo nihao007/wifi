@@ -181,6 +181,9 @@ void rws_socket_append_recvd_frames(rws_socket s, _rws_frame * frame);
 
 void rws_socket_append_send_frames(rws_socket s, _rws_frame * frame);
 
+// note 用来发送数据前需要检查内存是否足够
+rws_bool rws_socket_send_mem_used_out(rws_socket s, size_t send_len);
+
 rws_bool rws_socket_send_text_priv(rws_socket s, const char * text);
 rws_bool rws_socket_send_text_priv2(rws_socket s, const char * text, size_t len);
 

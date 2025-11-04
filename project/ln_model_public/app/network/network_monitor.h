@@ -5,6 +5,14 @@
 extern "C" {
 #endif
 
+typedef enum network_status
+{
+    NET_DISCONNECTED,
+    NET_CONNECTED,
+    NET_UNSTABLE,
+}
+network_status_t;
+
 typedef enum network_event
 {
     NET_EVENT_SEND_NG,
@@ -14,6 +22,7 @@ typedef enum network_event
 }
 network_event_t;
 
+network_status_t network_monitor_get_cur_status(void);
 void network_monitor_invoke(network_event_t event);
 void network_monitor_on_anomaly(void (*cb)(void));
 void network_monitor_on_connected(void (*cb)(void));
