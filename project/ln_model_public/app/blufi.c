@@ -1,43 +1,32 @@
 #include "blufi.h"
 #include "blufi_port.h"
 #include "network_manager.h"
-#include "utils/reboot_trace/reboot_trace.h"
 #include "utils/system_parameter.h"
-#include "utils/sysparam_factory_setting.h"
-#include "utils/ln_psk_calc.h"
 #include "ln_utils.h"
-#include "utils/debug/log.h"
 #include "osal/osal.h"
 #include "wifi.h"
 #include "ln_wifi_err.h"
-#include "cJSON.h"
 #include "wifi_manager.h"
-#include "configuration.h"
-#include "board_info.h"
-#include "utils/system_parameter.h"
-#include "osal/osal.h"
-#include "wifi_manager.h"
-#include "gap.h"
 #include "gattc_task.h"
-
 #include "ln_ble_connection_manager.h"
 #include "ln_ble_event_manager.h"
 #include "ln_ble_advertising.h"
 #include "ln_ble_app_kv.h"
-#include "gap.h"
-#include "gattc_task.h"
 #include "gapm_task.h"
 #include "ln_ble_gap.h"
 #include "ln_ble_gatt.h"
 #include "ln_ble_scan.h"
 #include "ln_ble_smp.h"
 #include "ln_ble_rw_app_task.h"
-#include "event_groups.h"
 #include "wifi_port.h"
 
 #include "ln_ble_trans_server.h"
 
+#define TAG "blufi"
+
 #define sys_at_printf(...)
+
+#define AP_CONNECT_TIMEOUT 30000
 
 #define SERVICE_INDEX_BLUFI 1
 
@@ -64,7 +53,6 @@ const char *sys_ble_get_dev_name(void);
 void sys_ble_set_dev_name(const char *devname);
 int sys_ble_adv_start(const char *name_format);
 
-#define TAG "ble"
 
 #define BLE_STACK_SIZE 1024
 #define MAX_CONN_COUNT 3
@@ -490,10 +478,6 @@ int sys_ble_service_notify(uint8_t conn_id, int svr_index, uint16_t attr_index, 
   return -1;
 }
 
-#define AP_CONNECT_TIMEOUT 30000
-
-// #define sys_at_printf(...)
-
 enum trans_svc_att_idx
 {
     DATA_TRANS_DECL_SVC = 0,
@@ -754,7 +738,8 @@ static void netcfg_task_entry(void *params) {
 
           blufi_wifi_conn_report(1, 0, 0, bssid, g_connect.ssid, g_connect.pwd);
           OS_MsDelay(100);
-          goto __exit;
+          done = true;
+          break;
         }
         case NETCFG_ID_FAIL:
         case NETCFG_ID_TIMEOUT:
@@ -763,14 +748,14 @@ static void netcfg_task_entry(void *params) {
           blufi_wifi_conn_report(1, 0x01, 0, NULL, NULL, NULL);
           break;
         case NETCFG_ID_QUIT:
-          goto __exit;
+          done = true;
+          break;
         default:
           break;
       }
     }
   }
 
-__exit:
   blufi_on_finish();
   OS_QueueDelete(&_msg_queue);
   sys_ble_init(0);
@@ -810,10 +795,9 @@ static void blufi_stop_timer(void) {
 }
 
 static void timer_callback_wait_connect(TimerHandle_t pxTimer) {
-  // sys_at_context_t *ctx = ( sys_at_context_t * ) pvTimerGetTimerID( pxTimer );
-
-  ncfg_msg_t msg;
-  msg_send(NETCFG_ID_TIMEOUT, &msg);
+    (void)pxTimer;
+    ncfg_msg_t msg;
+    msg_send(NETCFG_ID_TIMEOUT, &msg);
 }
 
 static void blufi_start_timer(void) {
@@ -943,8 +927,8 @@ static void blufi_on_complete_packet(uint8_t type, uint8_t *data, int len) {
           break;
         }
         case BLUFI_TYPE_CTRL_SUBTYPE_GET_VERSION: {
-          uint8_t data[2] = { BLUFI_VER_MAJOR, BLUFI_VER_MINOR };
-          blufi_send_data_packet(BLUFI_TYPE_DATA_SUBTYPE_REPLY_VERSION, &data[0], sizeof(data));
+          uint8_t ver[2] = { BLUFI_VER_MAJOR, BLUFI_VER_MINOR };
+          blufi_send_data_packet(BLUFI_TYPE_DATA_SUBTYPE_REPLY_VERSION, &ver[0], sizeof(ver));
           break;
         }
         case BLUFI_TYPE_CTRL_SUBTYPE_DISCONNECT_BLE: {

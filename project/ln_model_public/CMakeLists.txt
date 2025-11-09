@@ -1,6 +1,6 @@
 include(ProjModuleCollect.cmake)
 
-set (USE_BLUFI_CONFIG OFF)
+set (USE_BLUFI_CONFIG ON)
 
 if (USE_BLUFI_CONFIG)
 set (NET_CFG_SRC
