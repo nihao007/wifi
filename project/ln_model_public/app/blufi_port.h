@@ -2,8 +2,6 @@
 #define _SYS_AT_CMD_BLUFI_PORT_H_
 
 #include "utils/debug/log.h"
-#include "netif/ethernetif.h"
-#include "wifi.h"
 #include <stdbool.h>
 
 #define DBG_ENABLE

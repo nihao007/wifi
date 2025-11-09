@@ -1,12 +1,22 @@
 include(ProjModuleCollect.cmake)
 
+set (USE_BLUFI_CONFIG OFF)
+
+if (USE_BLUFI_CONFIG)
+set (NET_CFG_SRC
+    app/blufi_netmgr.c
+    app/blufi_port.c
+    app/blufi.c)
+else()
+set (NET_CFG_SRC
+    app/usr_ble_app.c
+    app/network/network_manager.c)
+endif()
+
 set(PROJ_ALL_SRC
     app/main.c
     app/usr_app.c
-    #app/usr_ble_app.c
-    app/blufi_netmgr.c
-    app/blufi_port.c
-    app/blufi.c
+    ${NET_CFG_SRC}
     app/board_info.c
     app/audio/audio_stream.c
     app/audio/audio_pipeline.c
@@ -19,7 +29,6 @@ set(PROJ_ALL_SRC
     app/smartbot/smartbot_modes.c
     app/smartbot/smartbot_player.c
     app/smartbot/smartbot_protocol.c
-    #app/network/network_manager.c
     app/network/network_monitor.c
     app/ota/ota_upgrade.c
     app/ota/ota_gx8006.c

@@ -1,9 +1,19 @@
-
+Modify:
+修改：
 project/ln_model_public/CMakeLists.txt
 
-#app/usr_ble_app.c
-#app/network/network_manager.c
-
+增加：
 app/blufi_netmgr.c
 app/blufi_port.c
 app/blufi.c
+
+
+参考文件
+project/ln_model_public/CMakeLists.txt
+
+set (USE_BLUFI_CONFIG OFF)
+
+如果要使用blufi 配网功能，将 USE_BLUFI_CONFIG 改为 ON
+
+TODO:
+后续应该将 app/blufi_netmgr.c 和 app/network/network_manager.c 的代码合并
