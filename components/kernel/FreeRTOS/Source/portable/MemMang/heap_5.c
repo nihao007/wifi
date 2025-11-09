@@ -289,7 +289,7 @@ void *pvReturn = NULL;
 			mtCOVERAGE_TEST_MARKER();
 		}
 
-		traceMALLOC( pvReturn, xWantedSize );
+		traceMALLOC( (unsigned int)pvReturn, xWantedSize );
 	}
 	( void ) xTaskResumeAll();
 
@@ -341,7 +341,7 @@ BlockLink_t *pxLink;
 				{
 					/* Add this block to the list of free blocks. */
 					xFreeBytesRemaining += pxLink->xBlockSize;
-					traceFREE( pv, pxLink->xBlockSize );
+					traceFREE( (unsigned int)pv, pxLink->xBlockSize );
 					prvInsertBlockIntoFreeList( ( ( BlockLink_t * ) pxLink ) );
 				}
 				( void ) xTaskResumeAll();

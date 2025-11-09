@@ -65,7 +65,7 @@
 #define CFG_UART2_TX_BUF_SIZE      32
 #define CFG_UART2_RX_BUF_SIZE      32
 
-#define CFG_UART_BAUDRATE_LOG      921600
+#define CFG_UART_BAUDRATE_LOG      115200 // mac 921600
 #define CFG_UART_BAUDRATE_CONSOLE  115200
 
 #define HTTP_REDIR_LN              1

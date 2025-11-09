@@ -1,0 +1,9 @@
+
+project/ln_model_public/CMakeLists.txt
+
+#app/usr_ble_app.c
+#app/network/network_manager.c
+
+app/blufi_netmgr.c
+app/blufi_port.c
+app/blufi.c

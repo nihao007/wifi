@@ -168,6 +168,8 @@ def action_jflash():
         jflash_exe = "JFlash"
     elif sys.platform == "win32":
         jflash_exe = "JFlash.exe"
+    elif sys.platform == "darwin":
+        jflash_exe = "/usr/local/bin/JFlash.app/Contents/MacOS/JFlashExe"
     else:
         print("Not supported platform!!!")
         exit(-1)
@@ -176,6 +178,8 @@ def action_jflash():
     cmd = "{_j} -openprj{_top}/tools/JFlash/ln882h.jflash -open{_b}/bin/flashimage.bin,0x0 {_opt}"\
             .format(_j=jflash_exe, _top=os.path.dirname(os.path.abspath(__file__)) ,_b=build_path, _opt=opts)
     os.system(cmd)
+
+    # /usr/local/bin/JFlash.app/Contents/MacOS/JFlashExe -openprj/Users/steve/dev/working/lightning/tools/JFlash/ln882h.jflash -open/Users/steve/dev/working/lightning/build-ln_model_public-release/bin/flashimage.bin,0x0 -erasesectors -programverify
 
     print("------  reset the chip and the code starts running...  ------")
 
