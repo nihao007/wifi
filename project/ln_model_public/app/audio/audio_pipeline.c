@@ -181,23 +181,40 @@ int audio_pipeline_init(void)
 int audio_pipeline_process(audio_chunk_t audio)
 {
     int ret = -1;
+    uint32_t wait_count = 0;
+    const uint32_t max_wait_count = 100; /* 最大等待次数，避免无限等待 */
 
-    if (audio.size <= audio_stream_space_len())
+    /* 等待直到有足够空间或达到最大等待次数 */
+    while (audio.size > audio_stream_space_len())
     {
-        audio_info_t info =
+        wait_count++;
+        if (wait_count >= max_wait_count)
         {
-            .format = audio.format,
-            .frame_size = audio.frame_size,
-            .frame_off = audio.frame_off,
-            .is_stream = audio.is_stream,
-            .is_fin = audio.is_fin,
-        };
-        LOG_D("Audio stream write{%ld/%ld} offset{%d} format{%d}", audio.size, audio_stream_space_len(), audio.frame_off, audio.format);
-        if (audio.is_stream) ret = audio_stream_extend_data(info, audio.data, audio.size);
-        else                 ret = audio_stream_append_data(info, audio.data, audio.size);
+            LOG_W("Audio buffer full, drop %ld bytes data after waiting", audio.size);
+            return -1; /* 缓冲区满，丢弃数据 */
+        }
+
+        /* 等待一段时间让管道处理数据 */
+        OS_MsDelay(10); /* 等待10ms */
+
+        /* 触发管道处理 */
+        xEventGroupSetBits(event_pipeline, APIPE_EVT_DATA_IN);
     }
+
+    /* 现在有足够的空间，写入数据 */
+    audio_info_t info =
+    {
+        .format = audio.format,
+        .frame_size = audio.frame_size,
+        .frame_off = audio.frame_off,
+        .is_stream = audio.is_stream,
+        .is_fin = audio.is_fin,
+    };
+    LOG_D("Audio stream write{%ld/%ld} offset{%d} format{%d}", audio.size, audio_stream_space_len(), audio.frame_off, audio.format);
+    if (audio.is_stream) ret = audio_stream_extend_data(info, audio.data, audio.size);
+    else                 ret = audio_stream_append_data(info, audio.data, audio.size);
+
     xEventGroupSetBits(event_pipeline, APIPE_EVT_DATA_IN);
-    /* no space, return failure */
     return ret;
 }
 

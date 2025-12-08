@@ -16,6 +16,12 @@ extern "C" {
     #define AS_BUFFER_SIZE      (CONFIG_AUDIO_STEAM_BUFFER_SIZE)
 #endif
 
+//AUDIO_PLAY_BUFFER_DURATION = (30,720 * 1000) / (16,000 * 2)
+                        //  = 30,720,000 / 32,000
+                        //  = 960 毫秒
+                        //  ≈ 0.96 秒
+#define AUDIO_PLAY_BUFFER_DURATION ((AS_BUFFER_SIZE * 1000) / (AUDIO_SAMPLE_RATE * 2))
+
 /**
  * @struct audio_info
  * @brief Audio format information structure

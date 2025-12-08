@@ -18,6 +18,8 @@
 #include "configuration.h"
 #include "common.h"
 #include "mcp_server.h"
+#include "audio/audio_stream.h"
+
 
 #define LOG_TAG     "[QN]"
 #define LOG_LEVEL   LOG_LEVEL_INFO
@@ -200,6 +202,31 @@ static int _handle_tts_message(cJSON *json)
     const char *state_str = state->valuestring;
     LOG(LOG_LVL_INFO, "[QN] tts_state:%s\r\n", state_str);
 
+
+    // 播放停止状态
+    if (strcmp(state_str, "stop") == 0) {
+        cJSON *is_aborted = cJSON_GetObjectItem(json, "is_aborted");
+        if (!is_aborted || !cJSON_IsBool(is_aborted)) {
+            LOG(LOG_LVL_ERROR, "[QN] tts missing is_aborted\r\n");
+            return -1;
+        }
+
+        bool is_aborted_bool = cJSON_IsTrue(is_aborted);
+        LOG(LOG_LVL_INFO, "[QN] is_aborted:%d\r\n", is_aborted_bool);
+
+        // 是否中断播放 //默认会清空队列
+        if (!is_aborted_bool) {
+            // 等待播放完成
+            while (!audio_stream_is_empty()) {
+                vTaskDelay(pdMS_TO_TICKS(10));
+            }
+        }else{
+            audio_stream_clear(); //中断播放，清空队列
+        }
+    }
+
+
+
     // 处理可选的text字段
     cJSON *text = cJSON_GetObjectItem(json, "text");
     if (text && cJSON_IsString(text)) {
@@ -312,12 +339,12 @@ static inline rws_bool _socket_send_text(char *json_str)
 static int _send_json_hello_req(void)
 {
     #define HELLO_STR "{\"type\":\"hello\",\"version\":1,\"transport\":\"websocket\", \"features\":{\"mcp\":true},\
-    \"audio_params\":{\"format\":\"opus\",\"sample_rate\":%d,\"channels\":1,\"frame_duration\":%d}}"
+    \"audio_params\":{\"format\":\"opus\",\"sample_rate\":%d,\"channels\":1,\"frame_duration\":%d,\"play_buffer_duration\":%d}}"
 
-    const int json_len = 220;
+    const int json_len = 260; /* 增加缓冲区大小以容纳新参数 */
     char *json_str = OS_Malloc(json_len);
     if (!json_str) RETURN_LOG(LOG_LVL_ERROR, -1, "[QN] [%s-%d] OS_Malloc failed\r\n", __func__, __LINE__);
-    snprintf(json_str, json_len, HELLO_STR, AUDIO_SAMPLE_RATE, AUDIO_FRAME_DURATION);
+    snprintf(json_str, json_len, HELLO_STR, AUDIO_SAMPLE_RATE, AUDIO_FRAME_DURATION, AUDIO_PLAY_BUFFER_DURATION); /* 基于缓冲区大小计算的播放时长(ms) */
     rws_bool ret = _socket_send_text(json_str);
     if (ret != rws_true) LOG(LOG_LVL_ERROR, "[QN] Failed to %s, %d\r\n", __func__, __LINE__);
     OS_Free(json_str);
@@ -614,7 +641,7 @@ void server_task_entry(void *params)
             {
                 memset(opus_data.data, 0, sizeof(opus_data.data));
                 LOG(LOG_LVL_INFO, "[QN] [I] [QN]------------------------------ Mic start ------------------------------\r\n");
-                _send_json_listen_start("", SERVER_LISTEN_MODE_AUTO);
+                // _send_json_listen_start("", SERVER_LISTEN_MODE_REALTIME);
 
                 break;
             }
@@ -623,7 +650,7 @@ void server_task_entry(void *params)
             {
                 memset(opus_data.data, 0, sizeof(opus_data.data));
                 LOG(LOG_LVL_INFO, "[QN] [I] [QN]------------------------------ Mic stop ------------------------------\r\n");
-                _send_json_listen_stop("", SERVER_LISTEN_MODE_AUTO);
+                // _send_json_listen_stop("", SERVER_LISTEN_MODE_REALTIME);
                 break;
             }
 
@@ -657,6 +684,8 @@ void server_task_entry(void *params)
                 }
                 if (_on_active) _on_active(true);
                 _send_json_hello_req();
+
+                _send_json_listen_start("", SERVER_LISTEN_MODE_REALTIME);
                 break;
 
             case SERVER_EVENT_WS_DISCONNECTED:
