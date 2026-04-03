@@ -11,7 +11,7 @@ extern "C" {
 struct config_websocket
 {
     char url[50];
-    char token[500];
+    char token[256];
 };
 
 struct config_mqtt
@@ -33,7 +33,7 @@ struct config_activate
 struct config_fw
 {
     char     version[12];
-    char     url[64];
+    char     url[128];          /*!< 需要大于云端返回的固件下载地址长度 */
 };
 
 struct config_smartbot

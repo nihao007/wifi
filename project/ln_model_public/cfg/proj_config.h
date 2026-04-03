@@ -9,7 +9,7 @@
 /*
  * Clock settings section
  * Note:
- *      
+ *
  */
 #define XTAL_CLOCK                              (40000000)
 #define RCO_CLOCK                               (32000)

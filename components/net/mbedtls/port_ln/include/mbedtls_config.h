@@ -3122,7 +3122,7 @@
  * Uncomment to set the maximum plaintext size of the incoming I/O buffer
  * independently of the outgoing I/O buffer.
  */
-#define MBEDTLS_SSL_IN_CONTENT_LEN              (1024 * 4)
+// #define MBEDTLS_SSL_IN_CONTENT_LEN              (1024 * 4)   // note 七牛云测试OTA时，发现云下发数据量会到 12304，故注释掉使用默认值
 
 /** \def MBEDTLS_SSL_OUT_CONTENT_LEN
  *

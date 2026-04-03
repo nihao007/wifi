@@ -317,12 +317,28 @@ cleanup:
     return result;
 }
 
-static void _gen_qn_ws_header(char *buf,  char *token, char *protocol_ver, char *device_id, char *client_id)
+/* qiniu 云示例请求头，2026.04.02
+// 构建websocket请求头
+char extra_headers[1024];
+sprintf(extra_headers, sizeof(extra_headers),
+    "Pragma: no-cache\r\n"
+    "Cache-Control: no-cache\r\n"
+    "Authorization: Bearer %s\r\n"
+    "Device-Id: %s\r\n"
+    "Client-Id: %s\r\n"
+    "Protocol-Version: 1",
+    g_ws_token, MAC, UUID);
+ */
+static void _gen_qn_ws_header(char *buf, uint32_t buf_len,  char *ws_token, char *protocol_ver, char *device_id, char *client_id)
 {
-    sprintf(buf, "Authorization:Bearer %s\r\n", token);
-    sprintf(buf + strlen(buf), "Protocol-Version:%s\r\n", protocol_ver);
-    sprintf(buf + strlen(buf), "Device-Id:%s\r\n", device_id);
-    sprintf(buf + strlen(buf), "Client-Id:%s\r\n", client_id);
+    snprintf(buf, buf_len,
+            "Pragma: no-cache\r\n"
+            "Cache-Control: no-cache\r\n"
+            "Authorization: Bearer %s\r\n"
+            "Device-Id: %s\r\n"
+            "Client-Id: %s\r\n"
+            "Protocol-Version: %s\r\n",
+            ws_token, device_id, client_id, protocol_ver);
 }
 
 static inline rws_bool _socket_send_text(char *json_str)
@@ -532,8 +548,9 @@ static int ws_create_socket(void)
         goto __EXIT;
     }
 
+    uint32_t g_header_buf_len = 500;
     if (!g_header_buf) {
-        g_header_buf = OS_Malloc(500);
+        g_header_buf = OS_Malloc(g_header_buf_len);
         LOG(LOG_LVL_INFO, "[QN] g_header_buf malloc %p\r\n", g_header_buf);
     }
     if (!g_header_buf) {
@@ -545,13 +562,13 @@ static int ws_create_socket(void)
     url_parts_t parts;
     LOG(LOG_LVL_INFO, "[QN] url analyze: %s\r\n", CFG.websocket.url);
     if (_parse_websocket_url(CFG.websocket.url, &parts) == 0) {
-        LOG(LOG_LVL_INFO, "Scheme: %s\n", parts.scheme);
-        LOG(LOG_LVL_INFO, "Host: %s\n", parts.host);
-        LOG(LOG_LVL_INFO, "Path: %s\n", parts.path);
+        LOG(LOG_LVL_INFO, "Scheme: %s\r\n", parts.scheme);
+        LOG(LOG_LVL_INFO, "Host: %s\r\n", parts.host);
+        LOG(LOG_LVL_INFO, "Path: %s\r\n", parts.path);
     } else {
         LOG(LOG_LVL_ERROR, "[QN] Unable to resolve this URL: %s\n", parts.path);
     }
-    _gen_qn_ws_header(g_header_buf, CFG.websocket.token, SERVER_PROTOCOL_VERSION, get_device_id_str(), get_client_id_str());
+    _gen_qn_ws_header(g_header_buf, g_header_buf_len, CFG.websocket.token, SERVER_PROTOCOL_VERSION, get_device_id_str(), get_client_id_str());
     rws_socket_set_scheme(_socket, parts.scheme);
     rws_socket_set_host(_socket, parts.host);
     rws_socket_set_path(_socket, parts.path);
@@ -560,7 +577,7 @@ static int ws_create_socket(void)
 #else
     #define CONFIG_DEVICE_ID    "00:50:a5:8a:ca:bb"
     #define CONFIG_CLIENT_ID    "4ada7c7e-0010-9fc8-0001-38297d55a55a"
-    _gen_qn_ws_header(g_header_buf, SERVER_ACCESS_TOKEN, SERVER_PROTOCOL_VERSION, CONFIG_DEVICE_ID, CONFIG_CLIENT_ID);
+    _gen_qn_ws_header(g_header_buf, g_header_buf_len, SERVER_ACCESS_TOKEN, SERVER_PROTOCOL_VERSION, CONFIG_DEVICE_ID, CONFIG_CLIENT_ID);
     rws_socket_set_scheme(_socket, "ws");
     rws_socket_set_host(_socket, SERVER_HOST);
     rws_socket_set_path(_socket, SERVER_PATH);

@@ -403,7 +403,9 @@ void creat_usr_app_task(void)
 #if defined(CONFIG_LICENSE_ERASE) && CONFIG_LICENSE_ERASE
     hal_flash_security_area_erase(0);
 #endif /* CONFIG_LICENSE_ERASE */
+#if defined(CONFIG_LICENSE_CHECK) && CONFIG_LICENSE_CHECK
     if (!cli_license_check()) return;
+#endif
 #endif /* CONFIG_LICENSE_ENABLE */
 
     led_net_status_init();

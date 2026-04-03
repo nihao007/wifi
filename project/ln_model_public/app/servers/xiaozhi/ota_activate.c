@@ -266,7 +266,7 @@ int http_activate(char *url_str)
     if (recv_total > 0) {
         LOG_I("Ser-->Cli:[%s]\r\n", recv_buf);
     }
-    
+
     if (http_info->response->status_code == 202) {
         ret_code = -3;// 202 means timeout
     }
@@ -274,7 +274,7 @@ int http_activate(char *url_str)
         LOG_I("Failed to activate, code: %d\r\n", http_info->response->status_code);
         ret_code = -4;
     }
-    
+
     http_close(http_info);
     LOG_IMSG("http_activate done, exit...");
     httpinfo_delete(http_info);
@@ -307,7 +307,7 @@ int ota_activate(char *url) {
         } else {
             vTaskDelay(8000);
         }
-    } 
+    }
 
     return ret;
 }
@@ -349,7 +349,7 @@ static bool ota_download_precheck(uint32_t app_offset, image_hdr_t * ota_hdr) {
   }
 
   if ((ota_hdr->image_type == IMAGE_TYPE_ORIGINAL) || \
-        (ota_hdr->image_type == IMAGE_TYPE_ORIGINAL_XZ)) 
+        (ota_hdr->image_type == IMAGE_TYPE_ORIGINAL_XZ))
     {
 #if !TEST_OTA_UPGRADE
         // check version
@@ -373,7 +373,7 @@ static bool ota_download_precheck(uint32_t app_offset, image_hdr_t * ota_hdr) {
 
   OS_Free(app_hdr);
   return true;
-    
+
 ret_err:
   OS_Free(app_hdr);
   return false;
@@ -386,7 +386,7 @@ static bool on_receive_firmware_data(upgrade_priv_t *priv, const unsigned char *
 
   while (nleft > 0) {
     if (priv->sector_offset + nleft < SECTOR_SIZE_4KB) {
-      // copy partial 
+      // copy partial
       memcpy(priv->sector_buf + priv->sector_offset, data + consumed, nleft);
       priv->sector_offset += nleft;
       consumed += nleft;

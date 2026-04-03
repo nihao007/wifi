@@ -9,7 +9,7 @@
 #include "cJSON.h"
 #include "configuration.h"
 
-#define URL_GX8006_VERSION_CHECK "http://192.168.1.102:8000/ota/version"
+#define URL_GX8006_VERSION_CHECK "http://192.168.111.190:8000/ota/version"
 
 static void (*_on_ota_8006_upgrade_start)(void);
 static void (*_on_ota_8006_upgraded)(void);

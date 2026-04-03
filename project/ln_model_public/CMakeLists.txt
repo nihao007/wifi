@@ -1,16 +1,19 @@
 include(ProjModuleCollect.cmake)
 
-set (USE_BLUFI_CONFIG OFF)
+# 选择服务器实现
+# set(SERVER_IMPL qiniu)
+set(SERVER_IMPL xiaozhi)
 
-if (USE_BLUFI_CONFIG)
-set (NET_CFG_SRC
-    app/blufi_netmgr.c
-    app/blufi_port.c
-    app/blufi.c)
+# 根据 SERVER_IMPL 选择网络配置源文件
+if(SERVER_IMPL STREQUAL "qiniu")
+    set(NET_CFG_SRC
+        app/blufi_netmgr.c
+        app/blufi_port.c
+        app/blufi.c)
 else()
-set (NET_CFG_SRC
-    app/usr_ble_app.c
-    app/network/network_manager.c)
+    set(NET_CFG_SRC
+        app/usr_ble_app.c
+        app/network/network_manager.c)
 endif()
 
 set(PROJ_ALL_SRC
@@ -40,21 +43,15 @@ set(PROJ_ALL_SRC
     ${MODULE_SRC}
 )
 
-# 选择服务器实现
-# set(SERVER_IMPL qiniu)
-set(SERVER_IMPL xiaozhi)
-
 # 根据服务器实现自动选择音频资源版本
 if(SERVER_IMPL STREQUAL "qiniu")
     set(CONFIG_USE_AUDIO_RES_V2 ON)
     list(APPEND PROJ_ALL_SRC app/smartbot/smartbot_audio_res_v2.c)
     message(STATUS "Server: ${SERVER_IMPL} - Using smartbot_audio_res_v2.c")
-elseif(SERVER_IMPL STREQUAL "xiaozhi")
+else()
     set(CONFIG_USE_AUDIO_RES_V2 OFF)
     list(APPEND PROJ_ALL_SRC app/smartbot/smartbot_audio_res.c)
     message(STATUS "Server: ${SERVER_IMPL} - Using smartbot_audio_res.c")
-else()
-    message(FATAL_ERROR "Unknown SERVER_IMPL: ${SERVER_IMPL}")
 endif()
 
 

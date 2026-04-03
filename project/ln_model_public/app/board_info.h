@@ -3,11 +3,7 @@
 
 #include "ln_types.h"
 
-//HTTP headers
-#define ACT_VERSION      (2) //1 or 2
-#define USER_AGENT       "bread-compact-wifi-128x64/1.0.1" //board_name/firmware_ver
-#define ACCEPT_LANGUAGE  "en-US" //"en-US" "en-GB" "zh-CN" "zh-TW" "ja" "ko"
-#define CONTENT_TYPE     "application/json"
+#define CONCAT_STR(a, b) a "/" b
 
 //BODY
 #define APP_VERSION     "1.0.1"
@@ -19,6 +15,11 @@
 #define BOARD_CHANNEL   1
 #define BOARD_IP        "192.168.1.11"
 
+//HTTP headers
+#define ACT_VERSION      (2) //1 or 2
+#define USER_AGENT       CONCAT_STR(BOARD_NAME, APP_VERSION)  //  board_name/firmware_ver
+#define ACCEPT_LANGUAGE  "en-US" //"en-US" "en-GB" "zh-CN" "zh-TW" "ja" "ko"
+#define CONTENT_TYPE     "application/json"
 
 uint8_t *get_mac_addr(void);
 

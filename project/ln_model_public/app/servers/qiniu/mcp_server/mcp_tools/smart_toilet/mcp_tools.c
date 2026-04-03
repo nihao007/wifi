@@ -141,6 +141,7 @@ static cJSON *device_get_status_handler(mcp_property_t *args, int args_count)
     cJSON *json = cJSON_CreateObject();
     cJSON *json_spk = cJSON_CreateObject();
     cJSON_AddNumberToObject(json_spk, "volume", CFG.sbot.volume);
+    LOG(LOG_LVL_INFO, "Get current volume:%d\n", CFG.sbot.volume);
     cJSON_AddItemToObject(json, "audio_speaker", json_spk);
 
     return json;
@@ -188,10 +189,27 @@ static cJSON *smart_toilet_handler(mcp_property_t *args, int args_count)
 // 设备状态工具定义
 const mcp_tool_t mcp_tool_device_get_status = {
     .name = "device.device_get_status",
-    .description = "提供设备的实时信息，比如音频扬声器。"
-                   "此工具用于："
-                   "1.回答关于当前状态的问题（例如：音频扬声器的当前音量是多少？）"
-                   "2.作为控制设备的第一步（例如：调高或调低音频扬声器的音量等）",
+    .description =
+        "功能：获取硬件设备的实时状态信息。\n"
+        "用途：用于在执行设置类操作前，确认设备当前状态。\n"
+        "\n"
+        "【功能说明】\n"
+        "1. 状态查询：返回硬件组件的当前运行参数。\n"
+        "   例如：音频扬声器的当前音量等级。\n"
+        "2. 控制前置检查：在执行设置操作（如调节音量）前，"
+        "   先调用本工具以获取当前状态，确保操作合理。\n"
+        "\n"
+        "【参数说明】\n"
+        "- 无参数。\n"
+        "\n"
+        "【返回值】\n"
+        "- 返回 JSON 对象，包含设备实时状态数据。\n"
+        "  示例：{\"audio_speaker\": {\"volume\": 70}}\n"
+        "  其中 volume 表示当前音量。\n"
+        "\n"
+        "【注意事项】\n"
+        "- 本工具仅用于读取状态，不会修改任何设置。\n"
+        "- 建议在执行设置类操作前，先调用本工具。",
     .call = device_get_status_handler,
     .call_in_task = false,
     .properties = {{ .name = NULL }}
@@ -200,8 +218,22 @@ const mcp_tool_t mcp_tool_device_get_status = {
 // 设置音量工具定义
 const mcp_tool_t mcp_tool_device_set_volume = {
     .name = "device.device_set_volume",
-    .description = "设置音频扬声器的音量，范围0到100，每增加10音量才会改变。"
-                   "如果当前音量未知，你必须先调用 self.device_get_status 工具获取设备状态，然后再调用此工具进行设置。",
+    .description =
+        "功能：设置音频扬声器的音量。\n"
+        "\n"
+        "【参数说明】\n"
+        "- volume (整数)：目标音量值。\n"
+        "  - 有效范围：10 ~ 100。\n"
+        "  - 步进规则：以 10 为增量单位，系统自动向下取整到最接近的 10。\n"
+        "    例如：输入 34 或 36 → 实际设置为 30；输入 95 → 实际设置为 90。\n"
+        "  - 超出范围的值将导致调用失败。\n"
+        "\n"
+        "【前置条件】\n"
+        "- 必须已知当前设备状态。\n"
+        "- 若当前音量未知，应先调用 `self.get_device_status` 获取状态，然后再调用此工具。\n"
+        "\n"
+        "【行为说明】\n"
+        "- 成功调用后，扬声器音量将被设置为按规则计算后的值。",
     .call = device_set_volume_handler,
     .call_in_task = false,
     .properties = {

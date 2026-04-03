@@ -1,6 +1,15 @@
 # CHANGELOG
 ---
 
+## lightning-v2.4.0-r1
+
+- 更新 fornax 芯片 .boot 文件，修复个别芯片 uart 下载失败问题 **[必须更新]**
+- 优化音量控制的MCP描述，使云端控制音量能力加强
+- 七牛云
+  - 解决由于云端返回参数格式变化导致的连接异常问题
+  - 支持七牛OTA
+  - 增加七牛云 OTA 和 小程序配网 使用说明文档，见 doc/qiniu/
+
 ## lightning-v2.3.0-r1
 
 * 更新 opus tools 工具，同步最新开发包里的opus tools工具，用于882上生成opus本地音频使用

@@ -21,6 +21,7 @@ extern "C" {
  */
 #define CONFIG_LICENSE_ENABLE               (0)
 #define CONFIG_LICENSE_ERASE                (0)
+#define CONFIG_LICENSE_CHECK                (0)     /*!< CONFIG_LICENSE_ENABLE 为 1 时有效，默认关闭，方便测试，量产注意打开 */
 #define CONFIG_OTA_ENABLE                   (0)
 /** @} */
 

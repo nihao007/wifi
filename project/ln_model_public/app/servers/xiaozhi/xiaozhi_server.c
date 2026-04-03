@@ -36,8 +36,6 @@
 
 #define SERVER_REDIRECT_TO_LOCAL    (0)
 
-#define ENABLE_SKIP_FRAMES_AT_DIALOG_START   (1)     // 是否启用对话开始跳过开始几帧数据的机制
-
 #if SERVER_REDIRECT_TO_LOCAL
     #define SERVER_LOCAL_URL        "192.168.1.109"
     #define SERVER_LOCAL_PORT       (8999)
@@ -150,13 +148,6 @@ static mqtt_client_cfg_t g_mqtt_cfg =
 static xiaozhi_context_t g_xz_ctx = {0};
 static OS_Queue_t q_message, q_tx;
 static OS_Timer_t t_network;
-
-#if defined (ENABLE_SKIP_FRAMES_AT_DIALOG_START) && ENABLE_SKIP_FRAMES_AT_DIALOG_START
-#define SKIP_FRAMES_AT_DIALOG_START_NUM     (2)                     // 对话开始时跳过的帧数
-#define SERVER_DIALOG_TIMEOUT               (1000)                  // 对话超时时间，每次云端播放结束后达到此时间认为下次下发的音频是新的对话开始
-static OS_Timer_t t_session_tmo;
-static char g_skip_audio_data = SKIP_FRAMES_AT_DIALOG_START_NUM;    // 跳过前几帧音频数据，避免杂音，测试无法完全避免
-#endif
 
 static void (*_on_connected)(bool connected) = NULL;
 static void (*_on_active)(bool active) = NULL;
@@ -619,20 +610,10 @@ static void server_on_network_timeout_callback(void *params)
     }
 }
 
-#if defined (ENABLE_SKIP_FRAMES_AT_DIALOG_START) && ENABLE_SKIP_FRAMES_AT_DIALOG_START
-static void server_on_session_timeout_callback(void *params)
-{
-    (void)(params);
-    LOG(LOG_LVL_INFO, "[XZ] Session timeout, Reset skip num.\r\n");
-    g_skip_audio_data = SKIP_FRAMES_AT_DIALOG_START_NUM;
-}
-#endif
-
 static inline bool server_is_connected(void)
 {
     return (g_xz_ctx.is_mqtt_connected && g_xz_ctx.is_session_valid);
 }
-
 
 static void server_task_entry(void *params)
 {
@@ -741,9 +722,6 @@ static void udp_rx_task_entry(void *params)
             int rcv_size = recvfrom(xz->udp.socket, udp_recv, UDP_RECV_BUF_SIZE, 0, (struct sockaddr*)&xz->udp._from, &addr_len);
             if(rcv_size > 0)
             {
-#if defined (ENABLE_SKIP_FRAMES_AT_DIALOG_START) && ENABLE_SKIP_FRAMES_AT_DIALOG_START
-                OS_TimerStart(&t_session_tmo);
-#endif
                 // LOG(LOG_LVL_INFO, "udp recv %d bytes.\r\n", rcv_size);
                 memset(temp_out, 0, sizeof(temp_out));
 #if SERVER_REDIRECT_TO_LOCAL
@@ -752,13 +730,6 @@ static void udp_rx_task_entry(void *params)
                 memcpy(temp_out, udp_recv, rcv_size);
 #else
                 opus_packet_decrypt(&xz->aes, &xz->audio, udp_recv, rcv_size, temp_out);
-#endif
-#if defined (ENABLE_SKIP_FRAMES_AT_DIALOG_START) && ENABLE_SKIP_FRAMES_AT_DIALOG_START
-                if (g_skip_audio_data > 0) {
-                    g_skip_audio_data--;
-                    LOG(LOG_LVL_INFO, "[XZ] Skip audio frame, remain num:%d\r\n", g_skip_audio_data);
-                    continue;
-                }
 #endif
                 audio_container_t container =
                 {
@@ -790,9 +761,6 @@ int server_init(void)
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_message, 24, sizeof(server_message_t)));
     LN_ASSERT(OS_OK == OS_QueueCreate(&q_tx, 16, sizeof(tx_packet_t)));
     LN_ASSERT(OS_OK == OS_TimerCreate(&t_network, OS_TIMER_ONCE, server_on_network_timeout_callback, NULL, SERVER_NETWORK_TIMEOUT));
-#if defined (ENABLE_SKIP_FRAMES_AT_DIALOG_START) && ENABLE_SKIP_FRAMES_AT_DIALOG_START
-    LN_ASSERT(OS_OK == OS_TimerCreate(&t_session_tmo, OS_TIMER_ONCE, server_on_session_timeout_callback, NULL, SERVER_DIALOG_TIMEOUT));
-#endif
 
     LN_ASSERT(OS_OK == OS_ThreadCreate(&g_ser_task_thread
                         , "XZ_Ser"

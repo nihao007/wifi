@@ -3,6 +3,7 @@
 
 #include "httpsclient_wrapper.h"
 
+// #define DBG_MBEDTLS_ENABLE // 使能mbedtls调试输出
 #define DBG_ENABLE
 #define DBG_COLOR
 

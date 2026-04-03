@@ -549,6 +549,14 @@ int http_parse(HTTP_INFO *hi)
     } // while(1)
 }
 
+#ifdef DBG_MBEDTLS_ENABLE
+static void my_debug( void *ctx, int level, const char *file, int line, const char *str )
+{
+    fprintf( (FILE *) ctx, "%s:%04d: %s", file, line, str );
+    fflush( (FILE *) ctx );
+}
+#endif
+
 /*---------------------------------------------------------------------*/
 /**
  * @brief Init TLS if @is_https is set, check CA if verify is TRUE.
@@ -566,6 +574,12 @@ static int https_init(HTTP_INFO **hi, bool is_https, bool verify)
         mbedtls_ssl_config_init( &(*hi)->tls.conf );
         mbedtls_x509_crt_init( &(*hi)->tls.cacert );
         mbedtls_ctr_drbg_init( &(*hi)->tls.ctr_drbg );
+
+#ifdef DBG_MBEDTLS_ENABLE
+        // 配置调试回调
+        mbedtls_ssl_conf_dbg( &(*hi)->tls.conf, my_debug, stdout );
+        mbedtls_debug_set_threshold(5);
+#endif
     }
 
     mbedtls_net_init(&(*hi)->tls.ssl_fd);
@@ -1450,6 +1464,15 @@ int  http_get_with_callback(HTTP_INFO* hi, char* url_str, http_get_cb cbFunc)
     }
 
     /* Send HTTP request */
+#if defined (CONFIG_SERVER_IMPL_QINIU)
+    write_len = snprintf(request, FIELD_HTTP_HEADER_TOTAL_MAX_LEN,
+            "GET %s HTTP/1.1\r\n"
+            "User-Agent: Mozilla/4.0\r\n"
+            "Host: %s\r\n"              // Note 连接七牛云测试，需要移除端口，否则会返回404
+            "Connection: Keep-Alive\r\n"
+            "%s\r\n",
+            path, host, hi->request->cookie);
+#else
     write_len = snprintf(request, FIELD_HTTP_HEADER_TOTAL_MAX_LEN,
             "GET %s HTTP/1.1\r\n"
             "User-Agent: Mozilla/4.0\r\n"
@@ -1458,6 +1481,9 @@ int  http_get_with_callback(HTTP_INFO* hi, char* url_str, http_get_cb cbFunc)
             "Connection: Keep-Alive\r\n"
             "%s\r\n",
             path, host, port, hi->request->cookie);
+#endif
+
+    LOG_D("request: %s ", request);
 
     if((ret = https_write(hi, request, write_len)) != write_len) {
         https_close(&hi);
@@ -1478,6 +1504,7 @@ int  http_get_with_callback(HTTP_INFO* hi, char* url_str, http_get_cb cbFunc)
                 int32_t ret = 0;
                 ret = (*cbFunc) (hi->body, hi->body_len, hi->response->content_length, is_recv_finished);
                 if (ret < 0) {
+                    LOG_E("return: callback function return error: %d ", ret);
                     errCode = -1;
                     goto flag_release_all;
                 } else {
@@ -1489,6 +1516,7 @@ int  http_get_with_callback(HTTP_INFO* hi, char* url_str, http_get_cb cbFunc)
         if((mode & HTTP_PARSE_READ) == HTTP_PARSE_READ) {
             ret = https_read(hi, &hi->recv_buf[hi->recv_buf_len], (int) (FIELD_HTTP_RECV_BUF_MAX_LEN - hi->recv_buf_len));
             if (ret < 0) {
+                LOG_E("return: HTTP_PARSE_READ: ret: %d ", ret);
                 https_close(&hi);
 
                 http_dump_err_msg();
@@ -1708,7 +1736,7 @@ int  http_get_ext(HTTP_INFO* hi, char* url_str, http_get_cb cbFunc, const char *
         } else if((mode & HTTP_PARSE_CHUNK) == HTTP_PARSE_CHUNK) {
             LOG_I("return: HTTP_PARSE_CHUNK: chunk_size: %d ", hi->chunk_size);
         } else if((mode & HTTP_PARSE_END) == HTTP_PARSE_END) {
-            LOG_I("return: GET HTTP_PARSE_END: content_length: %d; body len:%d; recv len:%d ", 
+            LOG_I("return: GET HTTP_PARSE_END: content_length: %d; body len:%d; recv len:%d ",
                     hi->response->content_length,
                     hi->body_len,
                     recv_len);
@@ -2271,7 +2299,7 @@ int http_post_request(HTTP_INFO *hi, char *url, char *request, char *recvBuf, in
     }
 
     /* Send HTTP request */
-#if 0    
+#if 0
     len = snprintf(tempBuffer, tempBufferSize,
             "POST %s HTTP/1.1\r\n"
             "User-Agent: Mozilla/4.0\r\n"
