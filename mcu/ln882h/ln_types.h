@@ -1,6 +1,7 @@
 #ifndef  __LN_TYPES_H__
 #define  __LN_TYPES_H__
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>

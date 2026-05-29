@@ -1,0 +1,74 @@
+#ifndef __AUDIO_RES_H
+#define __AUDIO_RES_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "asset.h"
+#include "smartbot_def.h"
+
+typedef struct audio_res {
+    asset_entry_t asset;
+} sbot_audio_res_t;
+
+/* Audio resource IDs */
+typedef enum {
+    AUDIO_RES_NUMBER_0 = 0,
+    AUDIO_RES_NUMBER_1,
+    AUDIO_RES_NUMBER_2,
+    AUDIO_RES_NUMBER_3,
+    AUDIO_RES_NUMBER_4,
+    AUDIO_RES_NUMBER_5,
+    AUDIO_RES_NUMBER_6,
+    AUDIO_RES_NUMBER_7,
+    AUDIO_RES_NUMBER_8,
+    AUDIO_RES_NUMBER_9,
+
+    AUDIO_RES_UPGRADE_START,
+    AUDIO_RES_UPGRADE_SUCCESS,
+    AUDIO_RES_UPGRADE_FAILED,
+
+    AUDIO_RES_DEVICE_OPEN,
+    AUDIO_RES_DEVICE_CLOSE,
+    AUDIO_RES_DEVICE_BATTERY_LOW,
+    AUDIO_RES_DEVICE_CHARGING,
+    AUDIO_RES_DEVICE_NEED_BREAK,
+    AUDIO_RES_DEVICE_SLEEP,
+    AUDIO_RES_DEVICE_WAKEUP,
+    AUDIO_RES_VOICE_UP,
+    AUDIO_RES_VOICE_DOWN,
+
+    AUDIO_RES_NETWORK_CONFIG_MODE,
+    AUDIO_RES_NETWORK_WIFI_CONNECTING,
+    AUDIO_RES_NETWORK_CONNECT_FAIL,
+    AUDIO_RES_NETWORK_SIGNAL_WEAK,
+
+    AUDIO_RES_CHAT_MODE_CONTINUE,
+    AUDIO_RES_CHAT_MODE_PRESS,
+    AUDIO_RES_CHAT_LISTEN_START,
+    AUDIO_RES_CHAT_LISTEN_OVER,
+    AUDIO_RES_CHAT_IDLE,
+
+    AUDIO_RES_SERVER_CONNECT_OK,
+    AUDIO_RES_SERVER_CONNECT_FAIL,
+    AUDIO_RES_SERVER_UNREGISTER,
+    AUDIO_RES_SERVER_UNBOUND,
+
+    AUDIO_RES_TIPS_CAN_DIALOGUE,
+    AUDIO_RES_TIPS_BOUND_BENEFIT,
+    AUDIO_RES_TIPS_USE_CONTINUE,
+    AUDIO_RES_TIPS_USE_PRESS,
+
+    AUDIO_RES_MAX
+} sbot_audio_res_id_t;
+
+bool sbot_audio_res_get(sbot_audio_res_id_t id, sbot_audio_res_t *res);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* __AUDIO_RES_H */

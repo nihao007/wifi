@@ -1,0 +1,8 @@
+#define _STR(x) #x
+#define STR(x) _STR(x)
+
+#define VERSION_MAJOR 0
+#define VERSION_MINOR 0
+#define VERSION_PATCH 1
+#define VERSION_REVISION 1
+#define VERSION_STRING ("SWG_"STR(VERSION_MAJOR) "." STR(VERSION_MINOR) "." STR(VERSION_PATCH))

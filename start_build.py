@@ -184,6 +184,19 @@ def action_jflash():
     print("------  reset the chip and the code starts running...  ------")
 
 
+def action_merge():
+    print("------  merge iwo exflash assets  ------")
+    script_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "merge", "merge_assets.py")
+    subprocess.check_call(["python3", script_path])
+
+
+def action_flash_gui():
+    print("------  open iwo exflash flash gui  ------")
+    flash_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "flash")
+    script_path = os.path.join(flash_dir, "flash_gui.py")
+    subprocess.check_call(["python3", script_path], cwd=flash_dir)
+
+
 def do_merge_fw(fw_list, offset_list, outfile):
     print("--> do_merge_fw")
 
@@ -304,6 +317,8 @@ if __name__ == "__main__":
             "buildlibs":   action_build_libs,
             "rebuild": action_rebuild,
             "jflash":  action_jflash,
+            "merge":   action_merge,
+            "flash_gui": action_flash_gui,
         }
 
         parser.add_argument("action", help="build action MUST be provided.", type=str,

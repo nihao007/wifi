@@ -33,5 +33,6 @@ tools/Linux/arm-none-eabi-gcc
 out
 .lib
 build/
+__pycache__/
 buildout*.txt
 CMakeFiles
