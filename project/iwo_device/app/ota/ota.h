@@ -12,6 +12,7 @@ extern "C" {
 #define CONFIG_FORNAX_DOWNLOAD_BLKSIZE (1024)
 
 int ota_upgrade_init(void);
+int ota_upgrade_start(const char *url);
 
 void ota_upgrade_on_ready(void (*cb)(void));
 void ota_upgrade_on_check_done(void (*cb)(void));

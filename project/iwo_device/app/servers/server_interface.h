@@ -28,6 +28,7 @@ typedef enum {
     SERVER_CONNECT_DEVICE_NOT_BOUND,
     SERVER_CONNECT_HTTP_BOUND_CODE_RETURN,
     SERVER_CONNECT_HTTP_BOUND_CODE_TIMEOUT,
+    SERVER_CONNECT_HTTP_BOUND_CODE_EXPIRED,
 
 } serverConnectErr_e;
 
@@ -51,6 +52,7 @@ extern void serverStop(void);
 extern bool serverIsReady(void);
 
 extern void serverRequestBoundCode(void);
+extern void serverReport(void (*reportJsonAddInfo)(cJSON *root));
 
 extern bool serverDialogueIsReady(void);
 extern bool serverDialoguePrologueTrigger(void);

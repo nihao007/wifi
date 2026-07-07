@@ -159,8 +159,8 @@ static sbot_mode_t sbot_mode_longprss_conv = {
 };
 
 static sbot_mode_t *sbot_modes[] = {
-    &sbot_mode_vad_conv,
     &sbot_mode_longprss_conv,
+    &sbot_mode_vad_conv,
 };
 
 static sbot_mode_t *_this_mode = NULL;

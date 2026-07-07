@@ -189,6 +189,15 @@ static void smartbot_task_entry(void *arg) {
     }
 }
 
+static void (*s_app_local_play_finish_cb)(void);
+
+static void on_local_res_play_finish(void) {
+    smartbot_send_event(SBOT_EVENT_AUDIO_OUTPUT_LOCAL, NULL, 0);
+    if (s_app_local_play_finish_cb) {
+        s_app_local_play_finish_cb();
+    }
+}
+
 static void on_player_started(void) {
     MODE_CALL(sbot_mode_get(), on_spk_start);
 }
@@ -209,6 +218,7 @@ int smartbot_init(void) {
     sbot_player_on_started(on_player_started);
     sbot_player_on_stoped(on_player_stopped);
     sbot_player_init(smartbot_send_event);
+    sbot_player_on_res_play_finish(on_local_res_play_finish);
 
     sbot_mode_register_callback(smartbot_send_event);
     sbot_mode_init();
@@ -321,5 +331,5 @@ void smartbot_on_mode_switch(void (*cb)(void)) { on_sbot_mode_switch = cb; }
 void smartbot_on_audio_record_start(void(*cb)) { on_sbot_on_record_start = cb; }
 void smartbot_on_audio_record_data(void (*cb)(const uint8_t *data, uint16_t size)) { on_sbot_on_record_data = cb; }
 void smartbot_on_audio_record_stop(void(*cb)) { on_sbot_on_record_stop = cb; }
-void smartbot_on_local_play_finish(void (*cb)(void)) { sbot_player_on_res_play_finish(cb); }
+void smartbot_on_local_play_finish(void (*cb)(void)) { s_app_local_play_finish_cb = cb; }
 void smartbot_on_volume_change(void (*cb)(uint8_t cur_vol, uint8_t last_vol)) { sbot_player_on_volume_changed(cb); }

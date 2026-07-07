@@ -75,7 +75,7 @@
  */
 #define CFG_ASSET_GIF_WIDTH        128
 #define CFG_ASSET_GIF_HEIGHT       128
-#define CFG_ASSET_GIF_FPS          12
+#define CFG_ASSET_GIF_FPS          18
 #define CFG_ASSET_GIF_PIXEL_FORMAT RGB565
 
 #endif /* _PROJ_CONFIG_H_ */

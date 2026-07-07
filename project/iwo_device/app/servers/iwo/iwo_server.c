@@ -1,6 +1,7 @@
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 
-#include <mbedtls/base64.h>
 #include "cJSON.h"
 #include "httpsclient.h"
 #include "rws_socket.h"
@@ -15,15 +16,37 @@
 #define LOG_LEVEL LOG_LEVEL_INFO
 #include <utils/debug/ulog/ulog.h>
 
-#define HTTP_REGISTER_URL "https://test.imagestoryai.com/api/device/conn/info"
-// #define HTTP_REGISTER_URL "https://www.imagestoryai.com/api/device/conn/info"
+// #define HTTP_BOUND_CODE_URL "https://tenant-iwo.zhijianiot.com/api/mqtt/bind/code"
+// #define HTTP_REGISTER_URL "https://tenant-iwo.zhijianiot.com/api/mqtt/register"
 
-#define PRODUCT_ID "123" // 用户id
-#define USER_NAME "aiTenant" // 用户名
+// #define HTTP_MQTT_KEY_URL "https://tenant-iwo.zhijianiot.com/api/mqtt/sign/init"
+// #define HTTP_BOUND_CODE_URL "https://tenant-iwo.zhijianiot.com/api/mqtt/bind/code"
+// #define HTTP_REGISTER_URL "https://tenant-iwo.zhijianiot.com/api/mqtt/register"
+
+// #define HTTP_MQTT_KEY_URL "https://open-tenant-iwo.zhijianiot.com/api/mqtt/sign/init"
+// #define HTTP_BOUND_CODE_URL "https://open-tenant-iwo.zhijianiot.com/api/mqtt/bind/code"
+// #define HTTP_REGISTER_URL "https://open-tenant-iwo.zhijianiot.com/api/mqtt/register"
+
+// #define HTTP_MQTT_KEY_URL "https://aws-tenant-iwo.zhijianiot.com/api/mqtt/sign/init"
+#define HTTP_BOUND_CODE_URL "https://aws-tenant-iwo.zhijianiot.com/api/mqtt/bind/code"
+#define HTTP_REGISTER_URL "https://aws-tenant-iwo.zhijianiot.com/api/mqtt/register"
+
+// #define HTTP_MQTT_KEY_URL "https://test-tenant-iwo.zhijianiot.com/api/mqtt/sign/init"
+// #define HTTP_BOUND_CODE_URL "https://test-tenant-iwo.zhijianiot.com/api/mqtt/bind/code"
+// #define HTTP_REGISTER_URL "https://test-tenant-iwo.zhijianiot.com/api/mqtt/register"
+
+// #define HTTP_MQTT_KEY_URL "https://dev-tenant-iwo.zhijianiot.com/api/mqtt/sign/init"
+// #define HTTP_BOUND_CODE_URL "https://dev-tenant-iwo.zhijianiot.com/api/mqtt/bind/code"
+// #define HTTP_REGISTER_URL "https://dev-tenant-iwo.zhijianiot.com/api/mqtt/register"
+#define PRODUCT_ID "202508221057495449"
+#define USER_NAME "aiTenant"
 
 #define HEADER_BUF_SIZE (128)
-#define BODY_BUF_SIZE (256)
-#define RECV_BUF_SIZE (768)
+#define BODY_BUF_SIZE (512)
+#define RECV_BUF_SIZE (2048)
+
+#define SERVER_DIALOGUE_FRAME_DURATION CONFIG_AUDIO_FRAME_DURATION
+#define SERVER_DIALOGUE_FRAME_FAST_DURATION 10
 
 #define WEBSOCKET_RECV_BPACKET_NB_MAX 40
 #define WEBSOCKET_RECV_BPACKET_SZIE_MAX 200
@@ -43,6 +66,7 @@ typedef enum {
     SERVER_RCV_EVENT_1S_TICK,
     SERVER_RCV_EVENT_CALL_CLOSE,
     SERVER_RCV_EVENT_CALL_POST_REGISTER,
+    SERVER_RCV_EVENT_CALL_POST_BOUND_CODE,
     SERVER_RCV_EVENT_CALL_WSS_CONNECT,
     SERVER_RCV_EVENT_WSS_CONNNECT_SUCCESS,
     SERVER_RCV_EVENT_WSS_DISCONNECT,
@@ -62,9 +86,7 @@ typedef enum {
     SERVER_SND_EVENT_MIC_STOP,
     SERVER_SND_EVENT_MIC_DATA,
     SERVER_SND_EVENT_MIC_EMPTY_DATA,
-    SERVER_SND_EVENT_REQ_BOUND_CODE,
-    SERVER_SND_EVENT_ALL_IOT_THING_STATE,
-    SERVER_SND_EVENT_SINGLE_IOT_THING_STATE,
+    SERVER_SND_EVENT_TXT_DATA,
 } serverSndEvent_e;
 
 typedef struct {
@@ -73,15 +95,10 @@ typedef struct {
 } serverSndMsg_t;
 
 typedef struct {
-    uint32_t size;
-    void *data;
-} serverMicData_t;
-
-typedef struct {
     char scheme[16];
-    char host[50];
-    char path[128];
-} urlPasts_t;
+    char host[128];
+    char path[256];
+} urlParts_t;
 
 static void (*s_onDisconnect)(void) = NULL;
 static void (*s_onConnectResult)(const void *data, serverConnectErr_e err) = NULL;
@@ -105,13 +122,18 @@ static RBuffer_t *s_sndMicdataRbuff = NULL;
 static rws_socket s_socket = NULL;
 static serverStatus_e s_serverStatus = SERVER_STATUS_CLOSE;
 static serverDialogueMode_e s_listenMode = SERVER_DIALOGUE_MODE_MANUAL;
+static bool s_flgDialogueEnable = false;
 static bool s_flgDialogueSpeaking = false;
 static uint32_t s_sendEmptyDataCount = 0;
 
 static uint32_t s_httpRegisterOtCnt = 0;
 static uint32_t s_wsConnectOtCnt = 0;
+static uint32_t s_httpBoundCodeOtCnt = 0;
+static bool s_boundCodeRequstAbility = false;
+static uint32_t s_boundCodeValidCnt = 0;
 
 static struct serverProductInfo s_productInfo = {0};
+static char s_deviceId[32];
 
 static int _serverRcvQueuePush(serverRcvEvent_e event, void *data, uint32_t size) {
     serverRcvMsg_t message = {
@@ -148,24 +170,21 @@ static void _serverRcvThread1sTickTimerFunc(void *arg) {
 }
 
 ////////////////////////////////////////////////////////////// serever http protocol  ////////////////////////////////////////////////////////////////////////////
-static cJSON *_serverHttpRegisterGetJson(void) {
+static cJSON *_serverHttpPostJson(const char *url, const char *body) {
     cJSON *root = NULL;
-    char *tmp_buf = OS_Malloc(HEADER_BUF_SIZE + BODY_BUF_SIZE + RECV_BUF_SIZE + 1);
+    char *tmp_buf = OS_Malloc(HEADER_BUF_SIZE + RECV_BUF_SIZE + 1);
     if (tmp_buf == NULL) {
         LOG_E("%s malloc for tmp_buf failed!", __func__);
         goto __END;
     }
 
-    memset(tmp_buf, 0, (HEADER_BUF_SIZE + BODY_BUF_SIZE + RECV_BUF_SIZE));
+    memset(tmp_buf, 0, (HEADER_BUF_SIZE + RECV_BUF_SIZE + 1));
     char *header = tmp_buf;
-    char *body = tmp_buf + HEADER_BUF_SIZE;
-    char *recv = tmp_buf + HEADER_BUF_SIZE + BODY_BUF_SIZE;
+    char *recv = tmp_buf + HEADER_BUF_SIZE;
     int recv_total = 0;
+    const char *device_id = s_deviceId[0] ? s_deviceId : get_device_id_str();
 
-    snprintf(header, HEADER_BUF_SIZE, "Content-Type: application/json\r\ndevice-id: %s\r\n", get_device_id_str());
-    snprintf(body, BODY_BUF_SIZE,
-             "{\"deviceId\": \"%s\",\"pId\": \"%s\",\"userName\": \"%s\",\"firmwareVersion\": \"%s\",\"board\": {\"type\": \"LN_WIFI_JXH\",\"wifi\": {}}}",
-             get_device_id_str(), PRODUCT_ID, USER_NAME, VERSION_STRING);
+    snprintf(header, HEADER_BUF_SIZE, "Content-Type: application/json\r\ndevice-id: %s\r\n", device_id);
 
     LOG_I("http try new");
     HTTP_INFO *http_info = httpinfo_new();
@@ -182,7 +201,7 @@ static cJSON *_serverHttpRegisterGetJson(void) {
     }
 
     LOG_I("http try post");
-    recv_total = http_post(http_info, HTTP_REGISTER_URL, header, body, strlen(body), recv, RECV_BUF_SIZE);
+    recv_total = http_post(http_info, (char *)url, header, (char *)body, strlen(body), recv, RECV_BUF_SIZE);
     http_close(http_info);
     httpinfo_delete(http_info);
     if (recv_total <= 0) {
@@ -206,8 +225,19 @@ static void _serverHttpRegister(void) {
 
     serverConnectErr_e err = SERVER_CONNECT_HTTP_RESPONSE_ERROR;
     void *msg_data = NULL;
+    char body[BODY_BUF_SIZE];
 
-    cJSON *root = _serverHttpRegisterGetJson();
+    memset(&s_productInfo, 0, sizeof(s_productInfo));
+    snprintf(body,
+             sizeof(body),
+             "{\"deviceCode\":\"%s\",\"pId\":\"%s\",\"userName\":\"%s\",\"version\":\"%s\","
+             "\"board\":{\"type\":\"LN_WIFI_JXH\",\"wifi\":{}}}",
+             s_deviceId,
+             PRODUCT_ID,
+             USER_NAME,
+             VERSION_STRING);
+
+    cJSON *root = _serverHttpPostJson(HTTP_REGISTER_URL, body);
     if (root == NULL) {
         LOG_E("%s http response json parse failed!", __func__);
         goto __END;
@@ -217,10 +247,7 @@ static void _serverHttpRegister(void) {
         cJSON *code = cJSON_GetObjectItem(root, "code");
         if (cJSON_IsNumber(code)) {
             if (code->valueint == 200 || code->valueint == 201) {
-                memset(&s_productInfo, 0, sizeof(struct serverProductInfo));
-                if (code->valueint == 201) {
-                    s_productInfo.not_bound = true;
-                }
+                s_productInfo.not_bound = (code->valueint == 201);
             } else if (code->valueint == 500) {
                 err = SERVER_CONNECT_DEVICE_NOT_REGISTERED;
                 goto __END;
@@ -242,16 +269,13 @@ static void _serverHttpRegister(void) {
 
     { // check is need force ota
         cJSON *need_upgrade = cJSON_GetObjectItem(data, "needUpgrade");
-        cJSON *target_version = cJSON_GetObjectItem(data, "targetVersion");
         cJSON *version_path = cJSON_GetObjectItem(data, "versionPath");
-        if (cJSON_IsBool(need_upgrade) && cJSON_IsString(target_version) && cJSON_IsString(version_path)) {
-            if (cJSON_IsTrue(need_upgrade)) {
-                msg_data = strdup(version_path->valuestring);
-                if (msg_data) {
-                    err = SERVER_CONNECT_FORCE_OTA;
-                }
-                goto __END;
+        if (cJSON_IsBool(need_upgrade) && cJSON_IsTrue(need_upgrade) && cJSON_IsString(version_path)) {
+            msg_data = strdup(version_path->valuestring);
+            if (msg_data) {
+                err = SERVER_CONNECT_FORCE_OTA;
             }
+            goto __END;
         }
     }
 
@@ -295,11 +319,45 @@ __END:
 
     if (_serverRcvQueuePush(SERVER_RCV_EVENT_CONNECT_RESULT, msg_data, err)) {
         if (msg_data) {
-            OS_Free(msg_data);
+            free(msg_data);
         }
     }
 
     return;
+}
+
+static void _serverHttpBoundCode(void) {
+    char body[BODY_BUF_SIZE];
+    snprintf(body,
+             sizeof(body),
+             "{\"deviceCode\":\"%s\",\"pId\":\"%s\",\"userName\":\"%s\",\"version\":\"%s\"}",
+             s_deviceId,
+             PRODUCT_ID,
+             USER_NAME,
+             VERSION_STRING);
+
+    cJSON *root = _serverHttpPostJson(HTTP_BOUND_CODE_URL, body);
+    if (root == NULL) {
+        LOG_E("%s http response json parse failed!", __func__);
+        s_httpBoundCodeOtCnt = 0;
+        return;
+    }
+
+    cJSON *code = cJSON_GetObjectItem(root, "code");
+    cJSON *data = cJSON_GetObjectItem(root, "data");
+    if (cJSON_IsNumber(code) && code->valueint == 200 && cJSON_IsString(data) && strlen(data->valuestring) >= 4) {
+        char *msg_data = strdup(data->valuestring);
+        if (msg_data) {
+            if (_serverRcvQueuePush(SERVER_RCV_EVENT_CONNECT_RESULT, msg_data, SERVER_CONNECT_HTTP_BOUND_CODE_RETURN)) {
+                free(msg_data);
+            }
+        }
+    } else {
+        LOG_E("%s invalid response code=%d", __func__, cJSON_IsNumber(code) ? code->valueint : -1);
+        s_httpBoundCodeOtCnt = 0;
+    }
+
+    cJSON_Delete(root);
 }
 
 ////////////////////////////////////////////////////////////// serever websocket protocol  ////////////////////////////////////////////////////////////////////////////
@@ -307,8 +365,10 @@ static inline rws_bool _wssSendTxt(const char *data) {
     rws_bool ret = rws_socket_send_text(s_socket, data);
     if (ret == rws_false) {
         LOG_E("%s send failed, %s", __func__, data);
-        s_onTransmitDone(false);
-    } else {
+        if (s_onTransmitDone) {
+            s_onTransmitDone(false);
+        }
+    } else if (s_onTransmitDone) {
         s_onTransmitDone(true);
     }
     return ret;
@@ -319,9 +379,11 @@ static int _wssSendBin(const char *data, int size) {
     ret = rws_socket_is_send_buffer_full(s_socket, size);
     if (ret == rws_true) {
         LOG_E("%s, send buffer full", __func__);
-        s_onTransmitDone(false);
+        if (s_onTransmitDone) {
+            s_onTransmitDone(false);
+        }
         return ret;
-    } else {
+    } else if (s_onTransmitDone) {
         s_onTransmitDone(true);
     }
 
@@ -344,12 +406,14 @@ static int _wssSendBin(const char *data, int size) {
 }
 
 static void _sendHello(void) {
-    char buf[256];
-    snprintf(buf, 256,
+    char buf[300];
+    snprintf(buf,
+             sizeof(buf),
              "{\"type\":\"hello\",\"version\":1,\"transport\":\"websocket\",\"audio_params\":{"
-             "\"format\":\"opus\",\"output_format\":\"opus\",\"sample_rate\":16000,\"channels\":1,\"frame_duration\":%d,\"output_params\":{"
-             "\"opus_complexity\":0,\"opus_vbr\":false,\"opus_bitrate\":16000}}}",
-             CONFIG_AUDIO_FRAME_DURATION);
+             "\"format\":\"opus\",\"output_format\":\"opus\",\"sample_rate\":16000,\"channels\":1,\"frame_duration\":%d,"
+             "\"output_params\":{\"frame_duration\":%d,\"opus_complexity\":0,\"opus_vbr\":false,\"opus_bitrate\":16000}}}",
+             SERVER_DIALOGUE_FRAME_DURATION,
+             SERVER_DIALOGUE_FRAME_DURATION);
     _wssSendTxt(buf);
 }
 
@@ -359,14 +423,21 @@ static void _sendDeviceOn(void) {
 }
 
 static void _sendListenStart(const char *session_id, const char *mode) {
-    char buf[84];
-    snprintf(buf, 84, "{\"session_id\":\"%s\",\"type\":\"listen\",\"state\":\"start\",\"mode\":\"%s\"}", session_id, mode);
+    char buf[256];
+    snprintf(buf,
+             sizeof(buf),
+             "{\"session_id\":\"%s\",\"type\":\"listen\",\"state\":\"start\",\"mode\":\"%s\"}",
+             session_id ? session_id : "",
+             mode ? mode : "manual");
     _wssSendTxt(buf);
 }
 
 static void _sendListenStop(const char *session_id) {
-    char buf[84];
-    snprintf(buf, 84, "{\"session_id\":\"%s\",\"type\":\"listen\",\"state\":\"stop\"}", session_id);
+    char buf[256];
+    snprintf(buf,
+             sizeof(buf),
+             "{\"session_id\":\"%s\",\"type\":\"listen\",\"state\":\"stop\"}",
+             session_id ? session_id : "");
     _wssSendTxt(buf);
 }
 
@@ -468,6 +539,10 @@ static void _onWssRevTxt(rws_socket socket, const char *data, const unsigned int
     (void)socket;
     (void)is_finished;
 
+    if (s_rcvTdataRbuff == NULL) {
+        return;
+    }
+
     int err;
     err = rbuffer_push_back(s_rcvTdataRbuff, (uint8_t *)data, size);
     if (err != 0) {
@@ -482,7 +557,7 @@ static void _onWssRevBin(rws_socket socket, const void *data, const unsigned int
     (void)is_finished;
     int err;
 
-    if (s_onGetBinData == NULL) {
+    if (!s_flgDialogueEnable || s_onGetBinData == NULL || s_rcvBdataRbuff == NULL) {
         return;
     }
 
@@ -504,13 +579,13 @@ static void _handleBdataTimerFunc(void *argument) {
     _serverRcvQueuePush(SERVER_RCV_EVENT_GET_BDATA, NULL, 0);
 }
 
-static int _serverParseWsUrl(const char *url, urlPasts_t *parts) {
+static int _serverParseWsUrl(const char *url, urlParts_t *parts) {
     if (!url || !parts) {
         return -1; // 无效参数
     }
 
     // 初始化结构体
-    memset(parts, 0, sizeof(urlPasts_t));
+    memset(parts, 0, sizeof(urlParts_t));
 
     const char *ptr = url;
 
@@ -571,21 +646,22 @@ static void _serverWssConnect(const char *url) {
     }
 
     {
-        urlPasts_t parts;
+        urlParts_t parts;
         int ret = _serverParseWsUrl(url, &parts);
         if (ret == 0) {
             LOG_I("Scheme:%s Host:%s Path:%s", parts.scheme, parts.host, parts.path);
         } else {
             LOG_E("Unable to resolve this URL err:%d: %s", ret, parts.path);
+            goto __END;
         }
 
         rws_socket_set_scheme(s_socket, parts.scheme);
         rws_socket_set_host(s_socket, parts.host);
         rws_socket_set_path(s_socket, parts.path);
-        rws_socket_set_port(s_socket, 80);
+        rws_socket_set_port(s_socket, (strcmp(parts.scheme, "wss") == 0) ? 443 : 80);
 
         char header[HEADER_BUF_SIZE];
-        snprintf(header, HEADER_BUF_SIZE, "Content-Type: application/json\r\ndevice-id: %s\r\n", get_device_id_str());
+        snprintf(header, HEADER_BUF_SIZE, "Content-Type: application/json\r\ndevice-id: %s\r\n", s_deviceId);
         rws_socket_set_headers(s_socket, header);
     }
 
@@ -605,6 +681,7 @@ static void _serverWssConnect(const char *url) {
 __END:
     if (s_socket) {
         rws_socket_delete(s_socket);
+        s_socket = NULL;
     }
     return;
 }
@@ -639,7 +716,7 @@ void _serverRcvThreadEntry(void *params) {
 
         switch (msg.event) {
         case SERVER_RCV_EVENT_GET_BDATA: {
-            if (rbuffer_get_data_frames_num(s_rcvBdataRbuff) <= 0) {
+            if (s_rcvBdataRbuff == NULL || !s_flgDialogueEnable || rbuffer_get_data_frames_num(s_rcvBdataRbuff) <= 0) {
                 OS_TimerStop(&s_handleBdataTimer);
                 break;
             }
@@ -659,18 +736,19 @@ void _serverRcvThreadEntry(void *params) {
             {
                 uint8_t *tdata;
                 uint32_t size = 0;
-                if (rbuffer_lock_front_data_frame(s_rcvTdataRbuff, &tdata, &size, 10) == 0) {
-                    if (size > buf_size) {
-                        char *tmp = realloc(buf, size);
+                if (s_rcvTdataRbuff && rbuffer_lock_front_data_frame(s_rcvTdataRbuff, &tdata, &size, 10) == 0) {
+                    if ((size + 1) > buf_size) {
+                        char *tmp = realloc(buf, size + 1);
                         if (tmp) {
                             buf = tmp;
-                            buf_size = size;
+                            buf_size = size + 1;
                         } else {
                             rbuffer_unlock_and_pop_front(s_rcvTdataRbuff);
                             break;
                         }
                     }
                     memcpy(buf, tdata, size);
+                    buf[size] = '\0';
                     rbuffer_unlock_and_pop_front(s_rcvTdataRbuff);
                 } else {
                     break;
@@ -682,6 +760,12 @@ void _serverRcvThreadEntry(void *params) {
         }
         case SERVER_RCV_EVENT_WSS_DISCONNECT: {
             s_serverStatus = SERVER_STATUS_CLOSE;
+            s_flgDialogueEnable = false;
+
+            if (s_socket) {
+                rws_socket_delete(s_socket);
+                s_socket = NULL;
+            }
 
             if (s_onDisconnect) {
                 s_onDisconnect();
@@ -719,7 +803,7 @@ void _serverRcvThreadEntry(void *params) {
                                OS_TIMER_ONCE,
                                _sndMicDataTimerFunc,
                                NULL,
-                               OS_MSecsToTicks(CONFIG_AUDIO_FRAME_DURATION));
+                               OS_MSecsToTicks(SERVER_DIALOGUE_FRAME_DURATION));
             }
 
             if (OS_TimerIsValid(&s_handleBdataTimer) == false) {
@@ -727,7 +811,7 @@ void _serverRcvThreadEntry(void *params) {
                                OS_TIMER_ONCE,
                                _handleBdataTimerFunc,
                                NULL,
-                               OS_MSecsToTicks(CONFIG_AUDIO_FRAME_DURATION));
+                               OS_MSecsToTicks(SERVER_DIALOGUE_FRAME_DURATION));
             }
 
             if (s_rcvBdataRbuff == NULL) {
@@ -752,6 +836,9 @@ void _serverRcvThreadEntry(void *params) {
             }
 
             s_serverStatus = SERVER_STATUS_CONNECTED;
+            s_flgDialogueEnable = true;
+            s_boundCodeRequstAbility = true;
+            s_boundCodeValidCnt = 0;
 
             s_wsConnectOtCnt = 0;
 
@@ -773,9 +860,27 @@ void _serverRcvThreadEntry(void *params) {
             serverConnectErr_e err = (serverConnectErr_e)msg.size;
 
             // 以下处理 http register 结果
+            if (err == SERVER_CONNECT_HTTP_BOUND_CODE_RETURN) {
+                s_httpBoundCodeOtCnt = 0;
+                s_boundCodeValidCnt = 280;
+                if (s_onConnectResult) {
+                    s_onConnectResult(msg.data, err);
+                }
+                msg.data = NULL;
+                break;
+            } else if (err == SERVER_CONNECT_HTTP_BOUND_CODE_EXPIRED) {
+                s_httpBoundCodeOtCnt = 0;
+                if (s_onConnectResult) {
+                    s_onConnectResult(NULL, err);
+                }
+                break;
+            }
+
             s_httpRegisterOtCnt = 0;
 
             if (err == SERVER_CONNECT_OK) {
+                s_boundCodeRequstAbility = true;
+                s_boundCodeValidCnt = 0;
                 void *tmp = msg.data;
                 msg.data = NULL;
                 if (_serverRcvQueuePush(SERVER_RCV_EVENT_CALL_WSS_CONNECT, tmp, 0)) {
@@ -784,11 +889,23 @@ void _serverRcvThreadEntry(void *params) {
                 break;
             }
 
+            if (err == SERVER_CONNECT_DEVICE_NOT_REGISTERED) {
+                s_boundCodeRequstAbility = false;
+            } else if (err == SERVER_CONNECT_DEVICE_NOT_BOUND) {
+                s_boundCodeRequstAbility = true;
+            }
+
             if (s_onConnectResult) {
                 s_onConnectResult(msg.data, err);
             }
 
             s_serverStatus = SERVER_STATUS_CLOSE;
+            break;
+        }
+        case SERVER_RCV_EVENT_CALL_POST_BOUND_CODE: {
+            s_flgDialogueEnable = false;
+            s_httpBoundCodeOtCnt = 5;
+            _serverHttpBoundCode();
             break;
         }
         case SERVER_RCV_EVENT_CALL_POST_REGISTER: {
@@ -801,6 +918,10 @@ void _serverRcvThreadEntry(void *params) {
         case SERVER_RCV_EVENT_CALL_CLOSE: {
             s_httpRegisterOtCnt = 0;
             s_wsConnectOtCnt = 0;
+            s_httpBoundCodeOtCnt = 0;
+            s_boundCodeValidCnt = 0;
+            s_boundCodeRequstAbility = false;
+            s_flgDialogueEnable = false;
             if (s_socket) {
                 rws_socket_disconnect_and_release(s_socket);
                 s_socket = NULL;
@@ -824,6 +945,20 @@ void _serverRcvThreadEntry(void *params) {
                     _serverRcvQueuePush(SERVER_RCV_EVENT_CONNECT_RESULT, NULL, SERVER_CONNECT_WSS_TIMEOUT);
                 }
             }
+
+            if (s_httpBoundCodeOtCnt) {
+                --s_httpBoundCodeOtCnt;
+                if (s_httpBoundCodeOtCnt == 0) {
+                    _serverRcvQueuePush(SERVER_RCV_EVENT_CONNECT_RESULT, NULL, SERVER_CONNECT_HTTP_BOUND_CODE_TIMEOUT);
+                }
+            }
+
+            if (s_boundCodeValidCnt) {
+                --s_boundCodeValidCnt;
+                if (s_boundCodeValidCnt == 0) {
+                    _serverRcvQueuePush(SERVER_RCV_EVENT_CONNECT_RESULT, NULL, SERVER_CONNECT_HTTP_BOUND_CODE_EXPIRED);
+                }
+            }
             break;
         }
         default:
@@ -831,7 +966,7 @@ void _serverRcvThreadEntry(void *params) {
         }
 
         if (msg.data) {
-            OS_Free(msg.data);
+            free(msg.data);
         }
     }
 }
@@ -842,30 +977,35 @@ void _serverSndThreadEntry(void *params) {
 
     while (1) {
         if (OS_OK != OS_QueueReceive(&s_sndQueue, &msg, OS_MSecsToTicks(10000))) {
-            if (rws_socket_is_connected(s_socket) == rws_true) {
-                _sendHeartBeat("");
+            if (s_socket && rws_socket_is_connected(s_socket) == rws_true) {
+                _sendHeartBeat(s_deviceId);
             }
             continue;
         }
 
         switch (msg.event) {
         case SERVER_SND_EVENT_MIC_START: {
-            _sendListenStart("", s_listenMode == SERVER_DIALOGUE_MODE_MANUAL ? "manual" : "realtime");
+            _sendListenStart(s_deviceId, s_listenMode == SERVER_DIALOGUE_MODE_MANUAL ? "manual" : "realtime");
             break;
         }
 
         case SERVER_SND_EVENT_MIC_STOP: {
-            _sendListenStop("");
+            _sendListenStop(s_deviceId);
             break;
         }
 
         case SERVER_SND_EVENT_MIC_DATA: {
             uint8_t *mic_data;
             uint32_t mic_data_size = 0;
+            uint32_t backlog = 0;
+            if (s_sndMicdataRbuff == NULL) {
+                break;
+            }
             if (rbuffer_lock_front_data_frame(s_sndMicdataRbuff, &mic_data, &mic_data_size, 10) == 0) {
                 _wssSendBin((const char *)mic_data, mic_data_size);
                 rbuffer_unlock_and_pop_front(s_sndMicdataRbuff);
             }
+            backlog = rbuffer_get_data_frames_num(s_sndMicdataRbuff);
 
             if (s_listenMode == SERVER_DIALOGUE_MODE_REALTIME) {
                 // realtime need send empty data
@@ -873,6 +1013,9 @@ void _serverSndThreadEntry(void *params) {
             } else {
                 s_sendEmptyDataCount = 1;
             }
+            OS_TimerChangePeriod(&s_sndMicDataTimer,
+                                 OS_MSecsToTicks(backlog > 2 ? SERVER_DIALOGUE_FRAME_FAST_DURATION
+                                                              : SERVER_DIALOGUE_FRAME_DURATION));
             OS_TimerStart(&s_sndMicDataTimer);
             break;
         }
@@ -897,12 +1040,14 @@ void _serverSndThreadEntry(void *params) {
             OS_TimerStart(&s_sndMicDataTimer);
             break;
         }
-        case SERVER_SND_EVENT_REQ_BOUND_CODE: {
-            const char *req_bound_code_data = "{\"type\":\"matchingCode\"}";
-            _wssSendTxt(req_bound_code_data);
+        case SERVER_SND_EVENT_TXT_DATA: {
+            char *json = (char *)msg.data;
+            if (json) {
+                _wssSendTxt(json);
+                cJSON_free(json);
+            }
             break;
         }
-
         default:
             break;
         }
@@ -915,6 +1060,8 @@ void serverInit(void) {
         return;
     }
     _inited = true;
+
+    snprintf(s_deviceId, sizeof(s_deviceId), "%s", get_device_id_str());
 
     LN_ASSERT(OS_OK == OS_QueueCreate(&s_rcvQueue, 40, sizeof(serverRcvMsg_t)));
     LN_ASSERT(OS_OK == OS_QueueCreate(&s_sndQueue, 24, sizeof(serverSndMsg_t)));
@@ -934,6 +1081,8 @@ void serverStart(void) {
         return;
     }
 
+    s_boundCodeRequstAbility = false;
+    s_boundCodeValidCnt = 0;
     _serverRcvQueuePush(SERVER_RCV_EVENT_CALL_POST_REGISTER, NULL, 0);
 }
 
@@ -950,19 +1099,48 @@ bool serverIsReady(void) {
 }
 
 void serverRequestBoundCode(void) {
-    if (s_serverStatus != SERVER_STATUS_CONNECTED) {
+    if (!s_boundCodeRequstAbility) {
         return;
     }
 
-    _serverSndQueuePush(SERVER_SND_EVENT_REQ_BOUND_CODE, NULL);
+    _serverRcvQueuePush(SERVER_RCV_EVENT_CALL_POST_BOUND_CODE, NULL, 0);
+}
+
+void serverReport(void (*reportJsonAddInfo)(cJSON *root)) {
+    if (reportJsonAddInfo == NULL) {
+        return;
+    }
+
+    if (!serverIsReady() || s_socket == NULL || rws_socket_is_connected(s_socket) != rws_true) {
+        return;
+    }
+
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL) {
+        return;
+    }
+
+    reportJsonAddInfo(root);
+
+    char *json = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (json == NULL) {
+        return;
+    }
+
+    LOG_I("WS report: %s", json);
+
+    if (_serverSndQueuePush(SERVER_SND_EVENT_TXT_DATA, json)) {
+        cJSON_free(json);
+    }
 }
 
 bool serverDialogueIsReady(void) {
-    return rws_socket_is_connected(s_socket) == rws_true;
+    return s_flgDialogueEnable && s_socket && rws_socket_is_connected(s_socket) == rws_true;
 }
 
 bool serverDialoguePrologueTrigger(void) {
-    if (rws_socket_is_connected(s_socket) == rws_false) {
+    if (!serverDialogueIsReady()) {
         return false;
     }
 
@@ -973,7 +1151,7 @@ bool serverDialoguePrologueTrigger(void) {
 
 void serverDialogueListenStart(serverDialogueMode_e mode) {
     s_listenMode = mode;
-    if (rws_socket_is_connected(s_socket) == rws_false) {
+    if (!serverDialogueIsReady()) {
         return;
     }
 
@@ -981,7 +1159,7 @@ void serverDialogueListenStart(serverDialogueMode_e mode) {
 }
 
 void serverDialogueListenDataSend(const uint8_t *data, uint16_t size) {
-    if (rws_socket_is_connected(s_socket) == rws_false) {
+    if (!serverDialogueIsReady() || s_sndMicdataRbuff == NULL) {
         return;
     }
 
@@ -993,7 +1171,7 @@ void serverDialogueListenDataSend(const uint8_t *data, uint16_t size) {
 }
 
 void serverDialogueListenStop(void) {
-    if (rws_socket_is_connected(s_socket) == rws_false) {
+    if (!serverDialogueIsReady()) {
         return;
     }
 
@@ -1009,14 +1187,21 @@ void serverDialogueSpeakAbort(void) {
     LOG_I("dialogue speak abort, speaking:%d, listening:%d", s_flgDialogueSpeaking, flgListening);
     if (s_flgDialogueSpeaking) {
         if (flgListening == 0) {
-            _sendAbort("", NULL);
+            _sendAbort(s_deviceId, NULL);
         }
+        // abort 后本地就不要再认为 TTS 还在说，否则会重复 abort
+        s_flgDialogueSpeaking = false;
     }
 }
 
 void serverOnDisconnect(void (*cb)(void)) { s_onDisconnect = cb; }
 void serverOnConnectRusult(void (*cb)(const void *data, serverConnectErr_e err)) { s_onConnectResult = cb; }
 void serverOnTransmitDone(void (*cb)(bool succ)) { s_onTransmitDone = cb; }
-void serverOnGetDialogueSpeakData(void (*cb)(const uint8_t *data, uint32_t size)) { s_onGetBinData = cb; }
+void serverOnGetDialogueSpeakData(void (*cb)(const uint8_t *data, uint32_t size)) {
+    s_onGetBinData = cb;
+    if (cb == NULL && s_rcvBdataRbuff) {
+        rbuffer_reset(s_rcvBdataRbuff);
+    }
+}
 void serverOnGetDialogueInfo(void (*cb)(const char *data, serverDialogueInfo_e info)) { s_onGetDialogueInfo = cb; }
 void serverOnGetOtherTxtData(void (*cb)(const char *name, const cJSON *root)) { s_onGetOtherTxtData = cb; }

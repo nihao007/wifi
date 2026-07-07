@@ -80,22 +80,9 @@ file(GLOB_RECURSE  WEBSOCKET_SRC  ${LN_SDK_ROOT}/components/net/websocket_yocop/
 include_directories(${LN_SDK_ROOT}/components/net/websocket_yocop/include)
 list(APPEND MODULE_SRC ${WEBSOCKET_SRC})
 
-###################################  aws    ####################################
-set(AWS_SRC
-    ${COMP_AWS_DIR}/aws_port/posix_compat/clock_freertos.c
-    ${COMP_AWS_DIR}/aws_port/transport/network_transport.c
-    ${COMP_AWS_DIR}/aws-iot-device-sdk-embedded-C/libraries/standard/coreMQTT/source/core_mqtt.c
-    ${COMP_AWS_DIR}/aws-iot-device-sdk-embedded-C/libraries/standard/coreMQTT/source/core_mqtt_serializer.c
-    ${COMP_AWS_DIR}/aws-iot-device-sdk-embedded-C/libraries/standard/coreMQTT/source/core_mqtt_state.c
-    ${COMP_AWS_DIR}/aws-iot-device-sdk-embedded-C/libraries/standard/backoffAlgorithm/source/backoff_algorithm.c
-)
-include_directories(${COMP_AWS_DIR}/aws_port/transport)
-include_directories(${COMP_AWS_DIR}/aws_port/posix_compat)
-include_directories(${COMP_AWS_DIR}/aws_port/logging-stack)
-include_directories(${COMP_AWS_DIR}/aws-iot-device-sdk-embedded-C/libraries/standard/coreMQTT/source/interface)
-include_directories(${COMP_AWS_DIR}/aws-iot-device-sdk-embedded-C/libraries/standard/coreMQTT/source/include)
-include_directories(${COMP_AWS_DIR}/aws-iot-device-sdk-embedded-C/libraries/standard/backoffAlgorithm/source/include)
-list(APPEND MODULE_SRC ${AWS_SRC})
+###################################  aws/mqtt disabled #########################
+# IWO on this target uses HTTP register/bind-code + websocket dialogue.
+# Keep coreMQTT/mqtt_client out of the image to save flash/RAM.
 
 ###################################  utils  ####################################
 set(UTILS_SRC
@@ -289,13 +276,6 @@ set(FOTA_SRC
 include_directories(${COMP_FOTA_DIR}/ota_agent)
 include_directories(${COMP_PARTMGR_DIR})
 list(APPEND MODULE_SRC ${FOTA_SRC})
-
-###################################  MQTT  #####################################
-set(MQTT_SRC
-    ${CMAKE_CURRENT_SOURCE_DIR}/mqtt_client/mqtt_client.c
-)
-include_directories(${CMAKE_CURRENT_SOURCE_DIR}/mqtt_client)
-list(APPEND MODULE_SRC ${MQTT_SRC})
 
 set_source_files_properties(
     ${MODULE_SRC}
